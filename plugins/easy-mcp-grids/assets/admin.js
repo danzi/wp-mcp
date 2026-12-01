@@ -3,6 +3,8 @@
   const apiRoot = String(root.root || "");
   const nonce = String(root.nonce || "");
   const PALETTE_KEY = "emg_palette";
+  const FIX_TABLE_KEY = "emg_fix_table";
+  const FIX_STYLE_KEY = "emg_fix_style";
   let grids = [];
   let sheet = null;
   let activeId = 0;
@@ -21,10 +23,12 @@
   let paintOn = false;
   let paintSticky = false;
   let paintStyle = { bg: "", color: "", bold: false };
-  let colorGroup = false;
   const filter = { key: "", op: "contains", value: "" };
   let clip = null;
   let colPopIdx = -1;
+  let colorPopField = "";
+  let colorPopHsv = { h: 0, s: 0, v: 1 };
+  let colorDrag = "";
 
   function $(id) {
     return document.getElementById(id);
@@ -218,7 +222,6 @@
       btn.title = color;
       btn.addEventListener("click", function () {
         if (!sheet) return;
-        rememberColor(color);
         $("emg-bg").value = color;
         styleChange({ bg: color });
       });
@@ -722,10 +725,34 @@
   }
 
   function enableStyle(on) {
-    ["emg-bg", "emg-fg", "emg-bold", "emg-clear-style"].forEach(function (id) {
+    ["emg-bg-btn", "emg-fg-btn", "emg-bold", "emg-clear-style"].forEach(function (id) {
       const node = $(id);
       if (node) node.disabled = !on;
     });
+  }
+
+  function syncFixBars() {
+    const ops = $("emg-opsbar");
+    const cell = $("emg-cellbar");
+    const main = document.querySelector(".emg-main");
+    const tableOn = $("emg-fix-table") ? $("emg-fix-table").checked : false;
+    const styleOn = $("emg-fix-style") ? $("emg-fix-style").checked : false;
+    if (ops) {
+      ops.classList.toggle("is-fixed", tableOn);
+      ops.style.top = tableOn ? "0px" : "";
+    }
+    let head = 0;
+    if (tableOn && ops) head += ops.offsetHeight;
+    if (cell) {
+      cell.classList.toggle("is-fixed", styleOn);
+      cell.style.top = styleOn ? head + "px" : "";
+      if (styleOn) head += cell.offsetHeight;
+    }
+    if (main) main.style.setProperty("--emg-thead-top", head + "px");
+    try {
+      window.localStorage.setItem(FIX_TABLE_KEY, tableOn ? "1" : "0");
+      window.localStorage.setItem(FIX_STYLE_KEY, styleOn ? "1" : "0");
+    } catch (e) {}
   }
 
   function syncRowButtons() {
@@ -1058,10 +1085,173 @@
     input.style.fontWeight = cell.bold ? "700" : "";
   }
 
+  function setColorField(which, hex) {
+    const val = hex || (which === "fg" ? "#1d2327" : "#ffffff");
+    const inp = $(which === "fg" ? "emg-fg" : "emg-bg");
+    const btn = $(which === "fg" ? "emg-fg-btn" : "emg-bg-btn");
+    if (inp) inp.value = val;
+    if (btn) {
+      btn.style.background = val;
+      btn.title = val;
+    }
+  }
+
   function syncStyleBar(cell) {
-    $("emg-bg").value = cell.bg || "#ffffff";
-    $("emg-fg").value = cell.color || "#1d2327";
+    setColorField("bg", cell.bg || "#ffffff");
+    setColorField("fg", cell.color || "#1d2327");
     $("emg-bold").checked = !!cell.bold;
+  }
+
+  function closeColorPop() {
+    colorPopField = "";
+    colorDrag = "";
+    const pop = $("emg-color-pop");
+    if (pop) pop.classList.add("is-hidden");
+  }
+
+  function hexToRgb(hex) {
+    const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || ""));
+    if (!m) return { r: 255, g: 255, b: 255 };
+    const n = parseInt(m[1], 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function rgbToHex(r, g, b) {
+    function pad(n) {
+      return ("0" + Math.round(Math.max(0, Math.min(255, n))).toString(16)).slice(-2);
+    }
+    return "#" + pad(r) + pad(g) + pad(b);
+  }
+
+  function rgbToHsv(r, g, b) {
+    r /= 255;
+    g /= 255;
+    b /= 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    let h = 0;
+    const s = max === 0 ? 0 : d / max;
+    const v = max;
+    if (d) {
+      if (max === r) h = ((g - b) / d) % 6;
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return { h: h, s: s, v: v };
+  }
+
+  function hsvToRgb(h, s, v) {
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (h < 60) {
+      r = c;
+      g = x;
+    } else if (h < 120) {
+      r = x;
+      g = c;
+    } else if (h < 180) {
+      g = c;
+      b = x;
+    } else if (h < 240) {
+      g = x;
+      b = c;
+    } else if (h < 300) {
+      r = x;
+      b = c;
+    } else {
+      r = c;
+      b = x;
+    }
+    return { r: (r + m) * 255, g: (g + m) * 255, b: (b + m) * 255 };
+  }
+
+  function hsvToHex(hsv) {
+    const rgb = hsvToRgb(hsv.h, hsv.s, hsv.v);
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+
+  function hueHex(h) {
+    const rgb = hsvToRgb(h, 1, 1);
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+  }
+
+  function currentPopHex() {
+    return hsvToHex(colorPopHsv);
+  }
+
+  function syncColorPopUi(writeHex) {
+    const sv = $("emg-color-sv");
+    const svCur = $("emg-color-sv-cur");
+    const hueBar = $("emg-color-hue");
+    const hueCur = $("emg-color-hue-cur");
+    const preview = $("emg-color-preview");
+    const hexInp = $("emg-color-pop-hex");
+    const hex = currentPopHex();
+    if (sv) sv.style.setProperty("--emg-hue", hueHex(colorPopHsv.h));
+    if (sv && svCur) {
+      svCur.style.left = colorPopHsv.s * sv.clientWidth + "px";
+      svCur.style.top = (1 - colorPopHsv.v) * sv.clientHeight + "px";
+    }
+    if (hueBar && hueCur) {
+      hueCur.style.left = (colorPopHsv.h / 360) * hueBar.clientWidth + "px";
+    }
+    if (preview) preview.style.background = hex;
+    if (writeHex !== false && hexInp && document.activeElement !== hexInp) {
+      hexInp.value = hex;
+    }
+  }
+
+  function colorFromPoint(kind, clientX, clientY) {
+    const el = kind === "hue" ? $("emg-color-hue") : $("emg-color-sv");
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    const y = Math.max(0, Math.min(1, (clientY - r.top) / r.height));
+    if (kind === "hue") colorPopHsv.h = x * 360;
+    else {
+      colorPopHsv.s = x;
+      colorPopHsv.v = 1 - y;
+    }
+    syncColorPopUi(true);
+  }
+
+  function openColorPop(which, anchor) {
+    const pop = $("emg-color-pop");
+    if (!pop || !anchor) return;
+    colorPopField = which;
+    const cur = $(which === "fg" ? "emg-fg" : "emg-bg");
+    const hex = cur && cur.value ? cur.value : which === "fg" ? "#1d2327" : "#ffffff";
+    const rgb = hexToRgb(hex);
+    colorPopHsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    const title = $("emg-color-pop-title");
+    if (title) title.textContent = which === "fg" ? "Text" : "Fill";
+    pop.classList.remove("is-hidden");
+    const r = anchor.getBoundingClientRect();
+    const w = pop.offsetWidth || 220;
+    let left = r.left;
+    if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
+    pop.style.left = left + "px";
+    pop.style.top = r.bottom + 8 + "px";
+    syncColorPopUi(true);
+  }
+
+  function pickColorPop() {
+    if (!colorPopField) return;
+    let hex = $("emg-color-pop-hex") ? $("emg-color-pop-hex").value : "";
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) hex = currentPopHex();
+    hex = hex.toLowerCase();
+    setColorField(colorPopField, hex);
+    if (colorPopField === "fg") styleChange({ color: hex });
+    else styleChange({ bg: hex });
+    rememberColor(hex);
+    closeColorPop();
   }
 
   function syncStyleFromSelection() {
@@ -1165,8 +1355,6 @@
     };
     if (skipHistory) run();
     else commit(run);
-    if (part.bg) rememberColor(part.bg);
-    if (part.color) rememberColor(part.color);
   }
 
   function capturePaintStyle() {
@@ -1488,29 +1676,49 @@
     });
   });
 
-  on("emg-bg", "input", function () {
-    if (!colorGroup) {
-      colorGroup = true;
-      styleChange({ bg: $("emg-bg").value });
-    } else {
-      styleChange({ bg: $("emg-bg").value }, true);
+  on("emg-bg-btn", "click", function (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openColorPop("bg", ev.currentTarget);
+  });
+  on("emg-fg-btn", "click", function (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openColorPop("fg", ev.currentTarget);
+  });
+  on("emg-color-sv", "mousedown", function (ev) {
+    ev.preventDefault();
+    colorDrag = "sv";
+    colorFromPoint("sv", ev.clientX, ev.clientY);
+  });
+  on("emg-color-hue", "mousedown", function (ev) {
+    ev.preventDefault();
+    colorDrag = "hue";
+    colorFromPoint("hue", ev.clientX, ev.clientY);
+  });
+  document.addEventListener("mousemove", function (ev) {
+    if (!colorDrag) return;
+    colorFromPoint(colorDrag, ev.clientX, ev.clientY);
+  });
+  document.addEventListener("mouseup", function () {
+    colorDrag = "";
+  });
+  on("emg-color-pop-hex", "input", function () {
+    const raw = ($("emg-color-pop-hex").value || "").trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(raw)) return;
+    const rgb = hexToRgb(raw);
+    colorPopHsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    syncColorPopUi(false);
+  });
+  on("emg-color-pop-hex", "keydown", function (ev) {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      pickColorPop();
     }
   });
-  on("emg-bg", "change", function () {
-    colorGroup = false;
-    rememberColor($("emg-bg").value);
-  });
-  on("emg-fg", "input", function () {
-    if (!colorGroup) {
-      colorGroup = true;
-      styleChange({ color: $("emg-fg").value });
-    } else {
-      styleChange({ color: $("emg-fg").value }, true);
-    }
-  });
-  on("emg-fg", "change", function () {
-    colorGroup = false;
-    rememberColor($("emg-fg").value);
+  on("emg-color-pop-pick", "click", function (ev) {
+    ev.preventDefault();
+    pickColorPop();
   });
   on("emg-bold", "change", function () {
     styleChange({ bold: $("emg-bold").checked });
@@ -1582,11 +1790,18 @@
     renderSheet();
   });
   document.addEventListener("mousedown", function (ev) {
-    const pop = $("emg-col-pop");
-    if (!pop || pop.classList.contains("is-hidden")) return;
-    if (pop.contains(ev.target)) return;
-    if (ev.target.closest && ev.target.closest(".emg-col-gear")) return;
-    closeColPop();
+    const colPop = $("emg-col-pop");
+    if (colPop && !colPop.classList.contains("is-hidden")) {
+      if (!colPop.contains(ev.target) && !(ev.target.closest && ev.target.closest(".emg-col-gear"))) {
+        closeColPop();
+      }
+    }
+    const colorPop = $("emg-color-pop");
+    if (colorPop && !colorPop.classList.contains("is-hidden")) {
+      if (!colorPop.contains(ev.target) && !(ev.target.closest && ev.target.closest(".emg-color-swatch"))) {
+        closeColorPop();
+      }
+    }
   });
   const sheetWrap = $("emg-sheet-wrap");
   if (sheetWrap) {
@@ -1708,6 +1923,7 @@
     if (ev.key === "Escape") {
       if (paintOn) setPaint(false, false);
       closeColPop();
+      closeColorPop();
     }
   });
 
@@ -1719,7 +1935,9 @@
         if (Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return;
         ev.preventDefault();
         const wrap = $("emg-sheet-wrap");
-        let el = wrap && wrap.contains(ev.target) ? wrap : null;
+        const main = document.querySelector(".emg-main");
+        let el = main && main.contains(ev.target) ? main : null;
+        if (!el) el = wrap && wrap.contains(ev.target) ? wrap : null;
         if (!el) {
           let node = ev.target;
           while (node && node !== document.body && node !== document.documentElement) {
@@ -1730,7 +1948,7 @@
             node = node.parentNode;
           }
         }
-        if (!el) el = wrap;
+        if (!el) el = main || wrap;
         if (el) {
           el.scrollLeft += ev.deltaX;
           el.scrollTop += ev.deltaY;
@@ -1762,6 +1980,15 @@
       if (res.settings) $("emg-debug").checked = !!res.settings.debug;
     })
     .catch(function () {});
+
+  on("emg-fix-table", "change", syncFixBars);
+  on("emg-fix-style", "change", syncFixBars);
+  try {
+    if ($("emg-fix-table")) $("emg-fix-table").checked = window.localStorage.getItem(FIX_TABLE_KEY) === "1";
+    if ($("emg-fix-style")) $("emg-fix-style").checked = window.localStorage.getItem(FIX_STYLE_KEY) === "1";
+  } catch (e) {}
+  syncFixBars();
+  window.addEventListener("resize", syncFixBars);
 
   renderPalette();
 

@@ -105,6 +105,10 @@ final class GridsPage {
 					</div>
 					<div class="emg-opsbar" id="emg-opsbar">
 						<span class="emg-bar-label"><?php echo esc_html__( 'Table', 'easy-mcp-grids' ); ?></span>
+						<label class="emg-check emg-fix">
+							<input type="checkbox" id="emg-fix-table" />
+							<?php echo esc_html__( 'Fix', 'easy-mcp-grids' ); ?>
+						</label>
 						<button type="button" class="button" id="emg-add-col" disabled><?php echo esc_html__( 'Add column', 'easy-mcp-grids' ); ?></button>
 						<button type="button" class="button" id="emg-add-row" disabled><?php echo esc_html__( 'Add row', 'easy-mcp-grids' ); ?></button>
 						<button type="button" class="button" id="emg-row-before" disabled><?php echo esc_html__( 'Insert before', 'easy-mcp-grids' ); ?></button>
@@ -113,11 +117,17 @@ final class GridsPage {
 					</div>
 					<div class="emg-cellbar" id="emg-cellbar">
 						<span class="emg-bar-label"><?php echo esc_html__( 'Style', 'easy-mcp-grids' ); ?></span>
+						<label class="emg-check emg-fix">
+							<input type="checkbox" id="emg-fix-style" />
+							<?php echo esc_html__( 'Fix', 'easy-mcp-grids' ); ?>
+						</label>
 						<label><?php echo esc_html__( 'Fill', 'easy-mcp-grids' ); ?>
-							<input type="color" id="emg-bg" value="#ffffff" disabled />
+							<button type="button" class="emg-color-swatch" id="emg-bg-btn" disabled title="#ffffff" style="background:#ffffff"></button>
+							<input type="hidden" id="emg-bg" value="#ffffff" />
 						</label>
 						<label><?php echo esc_html__( 'Text', 'easy-mcp-grids' ); ?>
-							<input type="color" id="emg-fg" value="#1d2327" disabled />
+							<button type="button" class="emg-color-swatch" id="emg-fg-btn" disabled title="#1d2327" style="background:#1d2327"></button>
+							<input type="hidden" id="emg-fg" value="#1d2327" />
 						</label>
 						<label class="emg-check">
 							<input type="checkbox" id="emg-bold" disabled />
@@ -173,6 +183,25 @@ final class GridsPage {
 					<button type="button" class="button" id="emg-col-pop-left" title="<?php echo esc_attr__( 'Move left', 'easy-mcp-grids' ); ?>">‹</button>
 					<button type="button" class="button" id="emg-col-pop-right" title="<?php echo esc_attr__( 'Move right', 'easy-mcp-grids' ); ?>">›</button>
 					<button type="button" class="button emg-danger" id="emg-col-pop-del" title="<?php echo esc_attr__( 'Delete column', 'easy-mcp-grids' ); ?>">×</button>
+				</div>
+			</div>
+			<div id="emg-color-pop" class="emg-color-pop is-hidden" role="dialog">
+				<p class="emg-color-pop__name" id="emg-color-pop-title"><?php echo esc_html__( 'Fill', 'easy-mcp-grids' ); ?></p>
+				<div class="emg-color-sv" id="emg-color-sv">
+					<span class="emg-color-sv__cursor" id="emg-color-sv-cur"></span>
+				</div>
+				<div class="emg-color-hue" id="emg-color-hue">
+					<span class="emg-color-hue__cursor" id="emg-color-hue-cur"></span>
+				</div>
+				<div class="emg-color-pop__meta">
+					<span class="emg-color-preview" id="emg-color-preview"></span>
+					<input type="text" id="emg-color-pop-hex" class="emg-color-pop__hex" maxlength="7" spellcheck="false" />
+				</div>
+				<div class="emg-color-pop__foot">
+					<button type="button" class="button emg-pick-btn" id="emg-color-pop-pick">
+						<span class="dashicons dashicons-yes"></span>
+						<?php echo esc_html__( 'Pick', 'easy-mcp-grids' ); ?>
+					</button>
 				</div>
 			</div>
 			</div>

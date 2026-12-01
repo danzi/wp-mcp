@@ -100,6 +100,7 @@ body.emg-admin .emg-sheet {
 .emg-main {
 	flex: 1;
 	min-width: 0;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
@@ -107,6 +108,8 @@ body.emg-admin .emg-sheet {
 	border: 1px solid #dcdcde;
 	border-radius: 4px;
 	background: #fff;
+	overflow: auto;
+	max-height: calc(100vh - 96px);
 }
 
 .emg-filebar,
@@ -124,6 +127,27 @@ body.emg-admin .emg-sheet {
 .emg-filterbar {
 	padding: 8px 0;
 	border-top: 1px solid #dcdcde;
+}
+
+.emg-opsbar.is-fixed,
+.emg-cellbar.is-fixed {
+	position: sticky;
+	z-index: 40;
+	background: #fff;
+	margin: 0 -12px;
+	padding-left: 12px;
+	padding-right: 12px;
+	box-shadow: 0 1px 0 #dcdcde;
+}
+
+.emg-cellbar.is-fixed {
+	z-index: 39;
+}
+
+.emg-fix {
+	margin-left: 4px;
+	color: #50575e;
+	font-size: 12px;
 }
 
 .emg-bar-label {
@@ -206,6 +230,140 @@ body.emg-admin .emg-sheet {
 	min-height: 22px;
 }
 
+.emg-color-swatch {
+	display: inline-block;
+	width: 28px;
+	height: 22px;
+	padding: 0;
+	border: 1px solid #c3c4c7;
+	border-radius: 3px;
+	background: #fff;
+	cursor: pointer;
+	vertical-align: middle;
+}
+
+.emg-color-swatch:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.emg-color-pop {
+	position: fixed;
+	z-index: 100110;
+	width: 220px;
+	padding: 10px 12px 12px;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	background: #fff;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+.emg-color-pop__name {
+	margin: 0 0 8px;
+	font-weight: 700;
+}
+
+.emg-color-sv {
+	position: relative;
+	height: 132px;
+	border: 1px solid #c3c4c7;
+	border-radius: 3px;
+	cursor: crosshair;
+	background:
+		linear-gradient(to bottom, rgba(0, 0, 0, 0), #000),
+		linear-gradient(to right, #fff, var(--emg-hue, #ff0000));
+}
+
+.emg-color-sv__cursor {
+	position: absolute;
+	width: 12px;
+	height: 12px;
+	margin: -6px 0 0 -6px;
+	border: 2px solid #fff;
+	border-radius: 50%;
+	box-shadow: 0 0 0 1px #1d2327;
+	pointer-events: none;
+}
+
+.emg-color-hue {
+	position: relative;
+	height: 14px;
+	margin: 8px 0;
+	border: 1px solid #c3c4c7;
+	border-radius: 3px;
+	cursor: pointer;
+	background: linear-gradient(
+		to right,
+		#ff0000,
+		#ffff00,
+		#00ff00,
+		#00ffff,
+		#0000ff,
+		#ff00ff,
+		#ff0000
+	);
+}
+
+.emg-color-hue__cursor {
+	position: absolute;
+	top: -2px;
+	width: 8px;
+	height: 16px;
+	margin-left: -4px;
+	border: 2px solid #fff;
+	border-radius: 2px;
+	box-shadow: 0 0 0 1px #1d2327;
+	pointer-events: none;
+	background: transparent;
+}
+
+.emg-color-pop__meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 10px;
+}
+
+.emg-color-preview {
+	flex: 0 0 28px;
+	width: 28px;
+	height: 28px;
+	border: 1px solid #c3c4c7;
+	border-radius: 3px;
+}
+
+.emg-color-pop__hex {
+	flex: 1;
+	width: auto;
+	margin: 0;
+}
+
+.emg-color-pop__foot {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.emg-pick-btn,
+.emg-pick-btn:hover,
+.emg-pick-btn:focus,
+.emg-pick-btn:active {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	background: #1e7e34 !important;
+	border-color: #146c2e !important;
+	color: #fff !important;
+	text-shadow: none !important;
+	box-shadow: none !important;
+}
+
+.emg-pick-btn .dashicons {
+	width: 18px;
+	height: 18px;
+	font-size: 18px;
+	line-height: 18px;
+}
+
 .emg-swatch {
 	width: 18px;
 	height: 18px;
@@ -276,8 +434,8 @@ body.emg-admin .emg-sheet {
 }
 
 .emg-sheet-wrap {
-	overflow: auto;
-	flex: 1;
+	overflow: visible;
+	flex: 0 0 auto;
 	min-height: 420px;
 	border: 1px solid #dcdcde;
 	background: #f6f7f7;
@@ -306,7 +464,7 @@ body.emg-admin .emg-sheet {
 
 .emg-sheet thead th {
 	position: sticky;
-	top: 0;
+	top: var(--emg-thead-top, 0px);
 	z-index: 2;
 	background: #f0f0f1;
 	font-weight: 600;
@@ -368,22 +526,22 @@ body.emg-admin .emg-sheet {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 4px;
-	padding: 4px 8px 4px 4px;
+	gap: 0;
+	padding: 4px 8px 4px 2px;
 	min-width: 0;
 }
 
 .emg-col-gear {
-	flex: 0 0 20px;
-	width: 20px;
-	height: 20px;
+	flex: 0 0 16px;
+	width: 16px;
+	height: 16px;
 	margin: 0;
 	padding: 0;
 	border: 0;
 	background: transparent;
 	color: #787c82;
-	font-size: 16px;
-	line-height: 20px;
+	font-size: 14px;
+	line-height: 16px;
 	cursor: pointer;
 	border-radius: 2px;
 }
@@ -400,6 +558,7 @@ body.emg-admin .emg-sheet {
 	flex: 1;
 	min-width: 0;
 	margin: 0;
+	padding: 2px 4px 2px 0;
 	border: 0;
 	box-shadow: none;
 	background: transparent;
