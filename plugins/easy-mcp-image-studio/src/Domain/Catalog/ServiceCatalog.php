@@ -1,0 +1,289 @@
+<?php
+declare(strict_types=1);
+
+namespace EasyMCP\ImageStudio\Domain\Catalog;
+
+use EasyMCP\ImageStudio\Domain\Pipeline\ChannelConfig;
+
+/**
+ * Single source of pick/generate services, credential fields, and size cards.
+ */
+final class ServiceCatalog {
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	public function all(): array {
+		return [
+			'pick'     => array_values( $this->pick_services() ),
+			'generate' => array_values( $this->generate_providers() ),
+			'defaults' => $this->defaults(),
+		];
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	public function defaults(): array {
+		return [
+			'pick_service'       => 'wikimedia',
+			'pick_per_page'      => 12,
+			'pick_orientation'   => 'landscape',
+			'generate_provider'  => 'openai',
+			'generate_model'     => 'gpt-image-1-mini',
+			'generate_size'      => '1024x1024',
+			'save_to_media'      => true,
+			'pick_strip_meta'    => true,
+			'pick_unify'         => true,
+			'generate_strip_meta'=> true,
+			'generate_unify'     => true,
+			'library_strip_meta' => true,
+			'library_unify'      => true,
+			'strip_meta'         => true,
+			'unify'              => true,
+			'pipelines'          => [
+				'pick'      => ChannelConfig::channel_defaults( 'pick' ),
+				'generate'  => ChannelConfig::channel_defaults( 'generate' ),
+				'library'   => ChannelConfig::channel_defaults( 'library' ),
+			],
+			'unify_crop'         => true,
+			'unify_rotate'       => true,
+			'unify_resize'       => true,
+			'unify_color'        => true,
+			'unify_grain'        => true,
+			'unify_highlights'   => true,
+			'crop_min'           => 2.0,
+			'crop_max'           => 4.0,
+			'rotate_min'         => 0.3,
+			'rotate_max'         => 0.8,
+			'resize_min'         => 1480,
+			'resize_max'         => 1680,
+			'jpeg_min'           => 86,
+			'jpeg_max'           => 91,
+			'grain_min'          => 1.0,
+			'grain_max'          => 2.5,
+			'color_amount'       => 6,
+			'highlights_amount'  => 5,
+			'history_limit'      => 50,
+		];
+	}
+
+	/**
+	 * @return array<string, array<string, mixed>>
+	 */
+	public function pick_services(): array {
+		return [
+			'wikimedia' => [
+				'slug'        => 'wikimedia',
+				'label'       => 'Wikimedia Commons',
+				'price_label' => 'free',
+				'kind'        => 'pick',
+				'needs_key'   => false,
+				'credentials' => [],
+				'fields'      => [
+					[ 'key' => 'query', 'label' => 'Search words', 'type' => 'text', 'required' => true ],
+					[ 'key' => 'per_page', 'label' => 'Count', 'type' => 'integer', 'default' => 12, 'min' => 1, 'max' => 24 ],
+				],
+			],
+			'unsplash'  => [
+				'slug'        => 'unsplash',
+				'label'       => 'Unsplash',
+				'price_label' => 'free',
+				'kind'        => 'pick',
+				'needs_key'   => true,
+				'credentials' => [
+					[
+						'key'   => 'access_key',
+						'label' => 'Access Key (Client-ID)',
+						'env'   => 'EMIS_UNSPLASH_ACCESS_KEY',
+					],
+				],
+				'fields'      => [
+					[ 'key' => 'query', 'label' => 'Search words', 'type' => 'text', 'required' => true ],
+					[ 'key' => 'per_page', 'label' => 'Count', 'type' => 'integer', 'default' => 15, 'min' => 1, 'max' => 30 ],
+					[
+						'key'     => 'orientation',
+						'label'   => 'Orientation',
+						'type'    => 'select',
+						'default' => 'landscape',
+						'options' => [ 'landscape', 'portrait', 'squarish' ],
+					],
+				],
+			],
+		];
+	}
+
+	/**
+	 * @return array<string, array<string, mixed>>
+	 */
+	public function generate_providers(): array {
+		$openai_sizes = [
+			$this->size_card( '1024x1024', 'Square', 1, 1, '1024 × 1024' ),
+			$this->size_card( '1536x1024', 'Landscape', 3, 2, '1536 × 1024' ),
+			$this->size_card( '1024x1536', 'Portrait', 2, 3, '1024 × 1536' ),
+			$this->size_card( '1792x1024', 'Wide 16:9', 16, 9, '1792 × 1024' ),
+			$this->size_card( '1024x1792', 'Tall 9:16', 9, 16, '1024 × 1792' ),
+		];
+		$grok_sizes = [
+			$this->size_card( '1:1@1k', 'Square 1k', 1, 1, '1:1 · 1k', '1:1', '1k' ),
+			$this->size_card( '1:1@2k', 'Square 2k', 1, 1, '1:1 · 2k', '1:1', '2k' ),
+			$this->size_card( '16:9@1k', 'Wide 1k', 16, 9, '16:9 · 1k', '16:9', '1k' ),
+			$this->size_card( '16:9@2k', 'Wide 2k', 16, 9, '16:9 · 2k', '16:9', '2k' ),
+			$this->size_card( '9:16@1k', 'Tall 1k', 9, 16, '9:16 · 1k', '9:16', '1k' ),
+			$this->size_card( '9:16@2k', 'Tall 2k', 9, 16, '9:16 · 2k', '9:16', '2k' ),
+			$this->size_card( '4:3@1k', 'Photo 1k', 4, 3, '4:3 · 1k', '4:3', '1k' ),
+			$this->size_card( '3:4@1k', 'Photo tall 1k', 3, 4, '3:4 · 1k', '3:4', '1k' ),
+		];
+
+		return [
+			'openai' => [
+				'slug'        => 'openai',
+				'label'       => 'OpenAI Images',
+				'kind'        => 'generate',
+				'geometry'    => 'size',
+				'endpoint'    => 'https://api.openai.com/v1',
+				'needs_key'   => true,
+				'credentials' => [
+					[ 'key' => 'api_key', 'label' => 'API key', 'env' => 'EMIS_OPENAI_API_KEY' ],
+					[ 'key' => 'endpoint', 'label' => 'Endpoint', 'env' => 'EMIS_OPENAI_ENDPOINT', 'default' => 'https://api.openai.com/v1' ],
+				],
+				'models'      => [
+					$this->model( 'gpt-image-1-mini', 'GPT Image 1 Mini', 1, true ),
+					$this->model( 'gpt-image-1.5', 'GPT Image 1.5', 3, false ),
+				],
+				'sizes'       => $openai_sizes,
+				'fields'      => [
+					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
+					[ 'key' => 'model', 'label' => 'Model', 'type' => 'model' ],
+					[ 'key' => 'size', 'label' => 'Size', 'type' => 'size' ],
+				],
+			],
+			'grok'   => [
+				'slug'        => 'grok',
+				'label'       => 'Grok Images (xAI)',
+				'kind'        => 'generate',
+				'geometry'    => 'aspect',
+				'endpoint'    => 'https://api.x.ai/v1',
+				'needs_key'   => true,
+				'credentials' => [
+					[ 'key' => 'api_key', 'label' => 'API key', 'env' => 'EMIS_GROK_API_KEY' ],
+					[ 'key' => 'endpoint', 'label' => 'Endpoint', 'env' => 'EMIS_GROK_ENDPOINT', 'default' => 'https://api.x.ai/v1' ],
+				],
+				'models'      => [
+					$this->model( 'grok-imagine-image', 'Grok Imagine Image', 2, true ),
+					$this->model( 'grok-imagine-image-2.0', 'Grok Imagine Image 2.0', 2, false ),
+				],
+				'sizes'       => $grok_sizes,
+				'fields'      => [
+					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
+					[ 'key' => 'model', 'label' => 'Model', 'type' => 'model' ],
+					[ 'key' => 'size', 'label' => 'Size', 'type' => 'size' ],
+				],
+			],
+		];
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function pick( string $slug ): ?array {
+		$list = $this->pick_services();
+		return isset( $list[ $slug ] ) ? $list[ $slug ] : null;
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function generate( string $slug ): ?array {
+		$list = $this->generate_providers();
+		return isset( $list[ $slug ] ) ? $list[ $slug ] : null;
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	public function size_of( string $provider, string $id ): ?array {
+		$gen = $this->generate( $provider );
+		if ( $gen === null ) {
+			return null;
+		}
+		foreach ( $gen['sizes'] as $card ) {
+			if ( (string) $card['id'] === $id ) {
+				return $card;
+			}
+		}
+		return null;
+	}
+
+	public function resolve_model( string $provider, string $slug ): string {
+		$slug = trim( $slug );
+		$alias = [
+			'gpt-image-1'   => 'gpt-image-1-mini',
+			'gpt-image-1.0' => 'gpt-image-1-mini',
+			'dall-e-3'      => 'gpt-image-1-mini',
+		];
+		if ( isset( $alias[ $slug ] ) ) {
+			$slug = $alias[ $slug ];
+		}
+		$gen = $this->generate( $provider );
+		if ( $gen === null ) {
+			return $slug;
+		}
+		foreach ( $gen['models'] as $model ) {
+			if ( (string) $model['slug'] === $slug ) {
+				return $slug;
+			}
+		}
+		return $this->default_model( $provider );
+	}
+
+	public function default_model( string $provider ): string {
+		$gen = $this->generate( $provider );
+		if ( $gen === null ) {
+			return '';
+		}
+		foreach ( $gen['models'] as $model ) {
+			if ( ! empty( $model['is_default'] ) ) {
+				return (string) $model['slug'];
+			}
+		}
+		return isset( $gen['models'][0]['slug'] ) ? (string) $gen['models'][0]['slug'] : '';
+	}
+
+	public function default_size( string $provider ): string {
+		$gen = $this->generate( $provider );
+		if ( $gen === null || empty( $gen['sizes'][0]['id'] ) ) {
+			return '';
+		}
+		return (string) $gen['sizes'][0]['id'];
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function model( string $slug, string $label, int $rate_cents, bool $is_default ): array {
+		$price = $rate_cents > 0 ? ( '~' . $rate_cents . '¢/img' ) : 'free';
+		return [
+			'slug'        => $slug,
+			'label'       => $label,
+			'price_label' => $price,
+			'rate_cents'  => $rate_cents,
+			'is_default'  => $is_default,
+		];
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function size_card( string $id, string $label, int $w, int $h, string $caption, string $aspect = '', string $resolution = '' ): array {
+		return [
+			'id'         => $id,
+			'label'      => $label,
+			'caption'    => $caption,
+			'ratio_w'    => $w,
+			'ratio_h'    => $h,
+			'aspect'     => $aspect !== '' ? $aspect : ( $w . ':' . $h ),
+			'resolution' => $resolution,
+		];
+	}
+}

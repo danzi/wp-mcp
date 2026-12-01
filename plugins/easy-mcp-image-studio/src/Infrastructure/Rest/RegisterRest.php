@@ -1,0 +1,253 @@
+<?php
+declare(strict_types=1);
+
+namespace EasyMCP\ImageStudio\Infrastructure\Rest;
+
+use EasyMCP\ImageStudio\Application\Interactor\ApplyLibraryInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\DeleteHistoryInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\GenerateImageInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\GetCatalogInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\GetSettingsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ListHistoryInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ListLibraryInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\SaveMediaInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\SaveSettingsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\SearchImagesInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\UploadMediaInteractor;
+
+final class RegisterRest {
+
+	private GetCatalogInteractor $catalog;
+	private GetSettingsInteractor $get_settings;
+	private SaveSettingsInteractor $save_settings;
+	private SearchImagesInteractor $search;
+	private GenerateImageInteractor $generate;
+	private SaveMediaInteractor $save;
+	private ListHistoryInteractor $history;
+	private UploadMediaInteractor $upload;
+	private ListLibraryInteractor $library;
+	private ApplyLibraryInteractor $apply;
+	private DeleteHistoryInteractor $delete_history;
+
+	public function __construct(
+		GetCatalogInteractor $catalog,
+		GetSettingsInteractor $get_settings,
+		SaveSettingsInteractor $save_settings,
+		SearchImagesInteractor $search,
+		GenerateImageInteractor $generate,
+		SaveMediaInteractor $save,
+		ListHistoryInteractor $history,
+		UploadMediaInteractor $upload,
+		ListLibraryInteractor $library,
+		ApplyLibraryInteractor $apply,
+		DeleteHistoryInteractor $delete_history
+	) {
+		$this->catalog         = $catalog;
+		$this->get_settings    = $get_settings;
+		$this->save_settings   = $save_settings;
+		$this->search          = $search;
+		$this->generate        = $generate;
+		$this->save            = $save;
+		$this->history         = $history;
+		$this->upload          = $upload;
+		$this->library         = $library;
+		$this->apply           = $apply;
+		$this->delete_history  = $delete_history;
+	}
+
+	public function register(): void {
+		$ns = 'easy-mcp-image-studio/v1';
+
+		register_rest_route(
+			$ns,
+			'/catalog',
+			[
+				'methods'             => 'GET',
+				'callback'            => function () {
+					return rest_ensure_response( $this->catalog->execute() );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/settings',
+			[
+				[
+					'methods'             => 'GET',
+					'callback'            => function () {
+						return rest_ensure_response( $this->get_settings->execute() );
+					},
+					'permission_callback' => [ $this, 'can_upload' ],
+				],
+				[
+					'methods'             => 'POST',
+					'callback'            => function ( \WP_REST_Request $request ) {
+						$body = $request->get_json_params();
+						return rest_ensure_response( $this->save_settings->execute( is_array( $body ) ? $body : [] ) );
+					},
+					'permission_callback' => [ $this, 'can_upload' ],
+				],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/search',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->search->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/generate',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->generate->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/save-to-media',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->save->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/upload',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					return rest_ensure_response( $this->upload->execute( $this->upload_input( $request ) ) );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/library',
+			[
+				'methods'             => 'GET',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					return rest_ensure_response(
+						$this->library->execute(
+							[
+								'search'   => (string) $request->get_param( 'search' ),
+								'page'     => (int) $request->get_param( 'page' ),
+								'per_page' => (int) $request->get_param( 'per_page' ),
+							]
+						)
+					);
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/library/apply',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					if ( ! is_array( $body ) || $body === [] ) {
+						$body = $request->get_params();
+					}
+					return rest_ensure_response( $this->apply->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/history',
+			[
+				'methods'             => 'GET',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					return rest_ensure_response(
+						$this->history->execute(
+							[
+								'limit'    => (int) $request->get_param( 'limit' ),
+								'page'     => (int) $request->get_param( 'page' ),
+								'per_page' => (int) $request->get_param( 'per_page' ),
+								'kind'     => (string) $request->get_param( 'kind' ),
+							]
+						)
+					);
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/history/delete',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->delete_history->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function upload_input( \WP_REST_Request $request ): array {
+		$params = $request->get_params();
+		if ( ! is_array( $params ) ) {
+			$params = [];
+		}
+		$files = $request->get_file_params();
+		$bytes = '';
+		$name  = isset( $params['filename'] ) ? (string) $params['filename'] : '';
+		if ( isset( $files['file'] ) && is_array( $files['file'] ) && ! empty( $files['file']['tmp_name'] ) ) {
+			$tmp = (string) $files['file']['tmp_name'];
+			if ( is_readable( $tmp ) ) {
+				$read = file_get_contents( $tmp );
+				$bytes = is_string( $read ) ? $read : '';
+			}
+			if ( $name === '' && ! empty( $files['file']['name'] ) ) {
+				$name = (string) $files['file']['name'];
+			}
+		} elseif ( ! empty( $params['bytes_base64'] ) ) {
+			$decoded = base64_decode( (string) $params['bytes_base64'], true );
+			$bytes   = is_string( $decoded ) ? $decoded : '';
+		}
+		$params['bytes']    = $bytes;
+		$params['filename'] = $name;
+		return $params;
+	}
+
+	public function can_upload(): bool {
+		return current_user_can( 'upload_files' );
+	}
+
+	public function can_manage(): bool {
+		return current_user_can( 'manage_options' );
+	}
+}
