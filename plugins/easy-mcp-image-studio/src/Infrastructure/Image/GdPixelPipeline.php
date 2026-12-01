@@ -40,6 +40,9 @@ final class GdPixelPipeline implements PixelPipelineInterface {
 		if ( ! empty( $opts['unify'] ) && ! empty( $opts['grain'] ) ) {
 			$this->luma_grain( $im, $opts );
 		}
+		if ( TextOverlay::should_draw( $opts ) ) {
+			TextOverlay::annotate_gd( $im, $opts );
+		}
 		[ $qmin, $qmax ] = PipelineRanges::int_pair( $opts, 'jpeg_min', 'jpeg_max', 86, 91, 60, 95 );
 		$quality = ! empty( $opts['unify'] ) ? PipelineRanges::rand_int( $qmin, $qmax ) : $qmax;
 		ob_start();

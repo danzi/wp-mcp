@@ -2,6 +2,8 @@
   const root = window.EMIS || {};
   const apiRoot = String(root.root || "");
   const nonce = String(root.nonce || "");
+  const pluginUrl = String(root.pluginUrl || "");
+  const COLLAPSE_KEY = "emis_set_collapse";
   let catalog = null;
   let settings = null;
   let genSize = "";
@@ -119,20 +121,31 @@
   }
 
   function pipeFrom(prefix) {
+    const textNode = $(prefix + "-caption-text");
+    const custom = textNode ? String(textNode.value || "").trim() : "";
     return {
       strip_meta: $(prefix + "-strip") ? $(prefix + "-strip").checked : true,
       unify: $(prefix + "-unify") ? $(prefix + "-unify").checked : true,
       rename_file: $(prefix + "-rename") ? $(prefix + "-rename").checked : false,
+      caption: $(prefix + "-caption") ? $(prefix + "-caption").checked : false,
+      caption_text: custom,
     };
+  }
+
+  function withCaptionText(payload, flags) {
+    if (flags && flags.caption && flags.caption_text) {
+      payload.caption_text = flags.caption_text;
+    }
+    return payload;
   }
 
   function syncPipeFlags() {
     const view = settings || {};
     const pipes = view.pipelines || {};
     const map = {
-      pick: { ch: "pick", strip: "pick_strip_meta", unify: "pick_unify", rename: "pick_rename_file" },
-      gen: { ch: "generate", strip: "generate_strip_meta", unify: "generate_unify", rename: "generate_rename_file" },
-      lib: { ch: "library", strip: "library_strip_meta", unify: "library_unify", rename: "library_rename_file" },
+      pick: { ch: "pick", strip: "pick_strip_meta", unify: "pick_unify", rename: "pick_rename_file", caption: "pick_caption" },
+      gen: { ch: "generate", strip: "generate_strip_meta", unify: "generate_unify", rename: "generate_rename_file", caption: "generate_caption" },
+      lib: { ch: "library", strip: "library_strip_meta", unify: "library_unify", rename: "library_rename_file", caption: "library_caption" },
     };
     Object.keys(map).forEach(function (prefix) {
       const keys = map[prefix];
@@ -140,20 +153,30 @@
       const strip = $("emis-" + prefix + "-strip");
       const unify = $("emis-" + prefix + "-unify");
       const rename = $("emis-" + prefix + "-rename");
+      const caption = $("emis-" + prefix + "-caption");
       const stripVal = block.strip_meta != null ? block.strip_meta : view[keys.strip];
       const unifyVal = block.unify != null ? block.unify : view[keys.unify];
       const renameVal = block.rename_file != null ? block.rename_file : view[keys.rename];
+      const captionVal = block.caption != null ? block.caption : view[keys.caption];
       if (strip) strip.checked = stripVal != null ? !!stripVal : true;
       if (unify) unify.checked = unifyVal != null ? !!unifyVal : true;
       if (rename) rename.checked = !!renameVal;
+      if (caption) caption.checked = !!captionVal;
+      const text = $("emis-" + prefix + "-caption-text");
+      if (text) {
+        text.disabled = !caption || !caption.checked;
+        const def = block.caption_text ? String(block.caption_text) : "";
+        text.placeholder = def !== "" ? def : "Empty = use Settings default";
+        previewCaptionChannel(keys.ch);
+      }
     });
   }
 
   function bindPipePrefs() {
     const map = {
-      pick: { strip: "pick_strip_meta", unify: "pick_unify", rename: "pick_rename_file" },
-      gen: { strip: "generate_strip_meta", unify: "generate_unify", rename: "generate_rename_file" },
-      lib: { strip: "library_strip_meta", unify: "library_unify", rename: "library_rename_file" },
+      pick: { strip: "pick_strip_meta", unify: "pick_unify", rename: "pick_rename_file", caption: "pick_caption" },
+      gen: { strip: "generate_strip_meta", unify: "generate_unify", rename: "generate_rename_file", caption: "generate_caption" },
+      lib: { strip: "library_strip_meta", unify: "library_unify", rename: "library_rename_file", caption: "library_caption" },
     };
     Object.keys(map).forEach(function (prefix) {
       const keys = map[prefix];
@@ -168,11 +191,20 @@
         payload[keys.rename] = $("emis-" + prefix + "-rename")
           ? $("emis-" + prefix + "-rename").checked
           : false;
+        payload[keys.caption] = $("emis-" + prefix + "-caption")
+          ? $("emis-" + prefix + "-caption").checked
+          : false;
         savePrefs(payload).catch(function () {});
       }
       on("emis-" + prefix + "-strip", "change", persist);
       on("emis-" + prefix + "-unify", "change", persist);
       on("emis-" + prefix + "-rename", "change", persist);
+      on("emis-" + prefix + "-caption", "change", function () {
+        const text = $("emis-" + prefix + "-caption-text");
+        const box = $("emis-" + prefix + "-caption");
+        if (text) text.disabled = !box || !box.checked;
+        persist();
+      });
     });
   }
 
@@ -270,7 +302,7 @@
         spinBtn(btn, true);
         fig.classList.add("is-busy");
         const flags = pipeFrom("emis-pick");
-        request("save-to-media", "POST", {
+        request("save-to-media", "POST", withCaptionText({
           url: item.url,
           title: item.title || "",
           alt: item.title || "",
@@ -278,7 +310,8 @@
           strip_meta: flags.strip_meta,
           unify: flags.unify,
           rename_file: flags.rename_file,
-        })
+          caption: flags.caption,
+        }, flags))
           .then(function (res) {
             spinBtn(btn, false);
             fig.classList.remove("is-busy");
@@ -442,8 +475,8 @@
       return;
     }
     const flags = pipeFrom("emis-lib");
-    if (!flags.strip_meta && !flags.unify) {
-      status("Turn on Strip or Unify first.", "err");
+    if (!flags.strip_meta && !flags.unify && !flags.caption) {
+      status("Turn on Strip, Unify, or Caption first.", "err");
       return;
     }
     if (
@@ -457,12 +490,13 @@
     }
     status("Applying pipeline to " + ids.length + " file(s)…", "wait");
     libBusy(true);
-    request("library/apply", "POST", {
+    request("library/apply", "POST", withCaptionText({
       ids: ids,
       strip_meta: flags.strip_meta,
       unify: flags.unify,
       rename_file: flags.rename_file,
-    })
+      caption: flags.caption,
+    }, flags))
       .then(function (res) {
         libBusy(false);
         showApplyResult(res, ids);
@@ -551,10 +585,12 @@
   function pipeMultipart() {
     const flags = pipeFrom("emis-lib");
     return {
-      emis_studio_pipe: flags.strip_meta || flags.unify ? "1" : "0",
+      emis_studio_pipe: flags.strip_meta || flags.unify || flags.caption ? "1" : "0",
       emis_strip_meta: flags.strip_meta ? "1" : "0",
       emis_unify: flags.unify ? "1" : "0",
       emis_rename_file: flags.rename_file ? "1" : "0",
+      emis_caption: flags.caption ? "1" : "0",
+      emis_caption_text: flags.caption && flags.caption_text ? flags.caption_text : "",
     };
   }
 
@@ -565,6 +601,8 @@
     target.emis_strip_meta = extra.emis_strip_meta;
     target.emis_unify = extra.emis_unify;
     target.emis_rename_file = extra.emis_rename_file;
+    target.emis_caption = extra.emis_caption;
+    target.emis_caption_text = extra.emis_caption_text;
   }
 
   function syncUploaderParams() {
@@ -652,9 +690,10 @@
     disableFixedToolbar();
     stayOnStudioLibrary();
     syncUploaderParams();
-    ["emis-lib-strip", "emis-lib-unify", "emis-lib-rename"].forEach(function (id) {
+    ["emis-lib-strip", "emis-lib-unify", "emis-lib-rename", "emis-lib-caption"].forEach(function (id) {
       on(id, "change", syncUploaderParams);
     });
+    on("emis-lib-caption-text", "input", syncUploaderParams);
     window.setTimeout(syncUploaderParams, 0);
     window.setTimeout(syncUploaderParams, 400);
     window.setTimeout(disableFixedToolbar, 0);
@@ -951,11 +990,46 @@
     ["pick", "generate", "library"].forEach(function (ch) {
       const on = $("emis-set-" + ch + "-unify") && $("emis-set-" + ch + "-unify").checked;
       const box = $("emis-set-" + ch + "-pipeline");
-      if (!box) return;
-      box.classList.toggle("is-off", !on);
-      box.querySelectorAll("input").forEach(function (inp) {
-        inp.disabled = !on;
-      });
+      if (box) {
+        box.classList.toggle("is-off", !on);
+        box.querySelectorAll("input, select, textarea").forEach(function (inp) {
+          inp.disabled = !on;
+        });
+        if (on) {
+          box.querySelectorAll(".emis-pipe-sub").forEach(function (sub) {
+            const parent = sub.getAttribute("data-parent") ? $(sub.getAttribute("data-parent")) : null;
+            const subOn = !!(parent && parent.checked);
+            sub.classList.toggle("is-off", !subOn);
+            sub.querySelectorAll("input, select, textarea").forEach(function (inp) {
+              inp.disabled = !subOn;
+            });
+          });
+        }
+      }
+      const capOn = $("emis-set-" + ch + "-caption") && $("emis-set-" + ch + "-caption").checked;
+      const capBox = $("emis-set-" + ch + "-caption-fields");
+      if (capBox) {
+        capBox.classList.toggle("is-off", !capOn);
+        capBox.querySelectorAll("input, select, textarea").forEach(function (inp) {
+          inp.disabled = !capOn;
+        });
+        const capSub = capBox.closest(".emis-pipe-sub");
+        if (capSub) capSub.classList.toggle("is-off", !capOn);
+        if (capOn) {
+          capBox.querySelectorAll(".emis-pipe-sub").forEach(function (sub) {
+            const parent = sub.getAttribute("data-parent") ? $(sub.getAttribute("data-parent")) : null;
+            const subOn = !!(parent && parent.checked);
+            sub.classList.toggle("is-off", !subOn);
+            sub.querySelectorAll("input, select, textarea").forEach(function (inp) {
+              inp.disabled = !subOn;
+            });
+          });
+        }
+      }
+      const fontSel = $("emis-set-" + ch + "-caption-font");
+      const customRow = $("emis-set-" + ch + "-caption-font-custom-row");
+      if (customRow) customRow.style.display = fontSel && fontSel.value === "custom" ? "" : "none";
+      previewCaptionChannel(ch);
     });
   }
 
@@ -965,6 +1039,24 @@
       strip_meta: $(p + "strip") ? $(p + "strip").checked : true,
       unify: $(p + "unify") ? $(p + "unify").checked : true,
       rename_file: $(p + "rename") ? $(p + "rename").checked : false,
+      caption: $(p + "caption") ? $(p + "caption").checked : false,
+      caption_text: $(p + "caption-text") ? $(p + "caption-text").value : "",
+      caption_font: $(p + "caption-font") ? $(p + "caption-font").value : "sans",
+      caption_font_custom: $(p + "caption-font-custom") ? $(p + "caption-font-custom").value : "",
+      caption_bold: $(p + "caption-bold") ? $(p + "caption-bold").checked : false,
+      caption_italic: $(p + "caption-italic") ? $(p + "caption-italic").checked : false,
+      caption_size: num(p + "caption-size", 28),
+      caption_color: $(p + "caption-color") ? $(p + "caption-color").value : "#ffffff",
+      caption_stroke: num(p + "caption-stroke", 0),
+      caption_stroke_color: $(p + "caption-stroke-color") ? $(p + "caption-stroke-color").value : "#000000",
+      caption_bg: $(p + "caption-bg") ? $(p + "caption-bg").checked : false,
+      caption_bg_color: $(p + "caption-bg-color") ? $(p + "caption-bg-color").value : "#000000",
+      caption_bg_opacity: num(p + "caption-bg-opacity", 55),
+      caption_bg_padding: num(p + "caption-bg-padding", 8),
+      caption_bg_radius: num(p + "caption-bg-radius", 4),
+      caption_mode: $(p + "caption-mode") ? $(p + "caption-mode").value : "relative",
+      caption_left: num(p + "caption-left", 4),
+      caption_top: num(p + "caption-top", 4),
       unify_crop: $(p + "unify-crop") ? $(p + "unify-crop").checked : true,
       unify_rotate: $(p + "unify-rotate") ? $(p + "unify-rotate").checked : true,
       unify_resize: $(p + "unify-resize") ? $(p + "unify-resize").checked : true,
@@ -1021,17 +1113,53 @@
     const view = (catalog && catalog.settings) || settings || {};
     const creds = view.credentials || {};
 
-    function group(title) {
-      const div = document.createElement("div");
-      div.className = "emis-group";
-      const h = document.createElement("h2");
-      h.textContent = title;
-      div.appendChild(h);
-      host.appendChild(div);
-      return div;
+    function collapseMap() {
+      try {
+        const raw = window.localStorage.getItem(COLLAPSE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (e) {
+        return {};
+      }
     }
 
-    const defaults = group("Defaults");
+    function group(title, id, startClosed) {
+      const key = id || title;
+      const stored = collapseMap();
+      const closed = stored[key] != null ? !!stored[key] : !!startClosed;
+      const div = document.createElement("div");
+      div.className = "emis-group" + (closed ? " is-collapsed" : "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "emis-group-toggle";
+      btn.setAttribute("aria-expanded", closed ? "false" : "true");
+      const caret = document.createElement("span");
+      caret.className = "emis-group-caret";
+      caret.setAttribute("aria-hidden", "true");
+      const heading = document.createElement("span");
+      heading.className = "emis-group-title";
+      heading.textContent = title;
+      btn.appendChild(caret);
+      btn.appendChild(heading);
+      const body = document.createElement("div");
+      body.className = "emis-group-body";
+      btn.addEventListener("click", function () {
+        const nowClosed = !div.classList.contains("is-collapsed");
+        div.classList.toggle("is-collapsed", nowClosed);
+        btn.setAttribute("aria-expanded", nowClosed ? "false" : "true");
+        const map = collapseMap();
+        map[key] = nowClosed;
+        try {
+          window.localStorage.setItem(COLLAPSE_KEY, JSON.stringify(map));
+        } catch (e) {}
+      });
+      div.appendChild(btn);
+      div.appendChild(body);
+      host.appendChild(div);
+      return body;
+    }
+
+    const defaults = group("Defaults", "defaults", false);
     defaults.insertAdjacentHTML(
       "beforeend",
       '<label>Default pick service</label><select id="emis-set-pick-service"></select>' +
@@ -1044,50 +1172,145 @@
     $("emis-set-save").checked = !!view.save_to_media;
     $("emis-set-debug").checked = !!view.debug;
 
+    function pipeItem(id, label, inner) {
+      return (
+        '<div class="emis-pipe-item">' +
+        '<label><input type="checkbox" id="' +
+        id +
+        '" /> ' +
+        label +
+        "</label>" +
+        (inner
+          ? '<div class="emis-pipe-sub" data-parent="' +
+            id +
+            '">' +
+            inner +
+            "</div>"
+          : "") +
+        "</div>"
+      );
+    }
+
     function strengthFields(ch) {
       const p = "emis-set-" + ch + "-";
       return (
         '<div class="emis-pipeline" id="emis-set-' +
         ch +
         '-pipeline">' +
-        '<p class="description">Unify strength for this page only.</p>' +
-        '<label><input type="checkbox" id="' +
-        p +
-        'unify-crop" /> Random crop each edge</label>' +
-        pairRow("Crop % per side", p + "crop-min", p + "crop-max", "0.1", "0.5", "20") +
-        '<label><input type="checkbox" id="' +
-        p +
-        'unify-rotate" /> Micro-rotate then trim</label>' +
-        pairRow("Rotate degrees", p + "rotate-min", p + "rotate-max", "0.1", "0", "15") +
-        '<label><input type="checkbox" id="' +
-        p +
-        'unify-resize" /> Off-standard long side</label>' +
-        pairRow("Long side px", p + "resize-min", p + "resize-max", "1", "400", "4096") +
-        '<label><input type="checkbox" id="' +
-        p +
-        'unify-color" /> Color / contrast / saturation shift</label>' +
-        '<div class="emis-range"><span>Color amount</span><label><input type="number" id="' +
-        p +
-        'color-amount" min="1" max="30" /></label></div>' +
-        '<label><input type="checkbox" id="' +
-        p +
-        'unify-grain" /> Light luma grain</label>' +
-        pairRow("Grain %", p + "grain-min", p + "grain-max", "0.1", "0.2", "8") +
-        '<label><input type="checkbox" id="' +
-        p +
-        'unify-highlights" /> Soften highlights</label>' +
-        '<div class="emis-range"><span>Highlights amount</span><label><input type="number" id="' +
-        p +
-        'highlights-amount" min="1" max="20" /></label></div>' +
-        pairRow("JPEG quality", p + "jpeg-min", p + "jpeg-max", "1", "60", "95") +
-        "</div>"
+        '<p class="description">Settings for this Unify checkbox only.</p>' +
+        pipeItem(
+          p + "unify-crop",
+          "Random crop each edge",
+          pairRow("Crop % per side", p + "crop-min", p + "crop-max", "0.1", "0.5", "20")
+        ) +
+        pipeItem(
+          p + "unify-rotate",
+          "Micro-rotate then trim",
+          pairRow("Rotate degrees", p + "rotate-min", p + "rotate-max", "0.1", "0", "15")
+        ) +
+        pipeItem(
+          p + "unify-resize",
+          "Off-standard long side",
+          pairRow("Long side px", p + "resize-min", p + "resize-max", "1", "400", "4096")
+        ) +
+        pipeItem(
+          p + "unify-color",
+          "Color / contrast / saturation shift",
+          '<div class="emis-range"><span>Color amount</span><label><input type="number" id="' +
+            p +
+            'color-amount" min="1" max="30" /></label></div>'
+        ) +
+        pipeItem(
+          p + "unify-grain",
+          "Light luma grain",
+          pairRow("Grain %", p + "grain-min", p + "grain-max", "0.1", "0.2", "8")
+        ) +
+        pipeItem(
+          p + "unify-highlights",
+          "Soften highlights",
+          '<div class="emis-range"><span>Highlights amount</span><label><input type="number" id="' +
+            p +
+            'highlights-amount" min="1" max="20" /></label></div>'
+        ) +
+        '<div class="emis-pipe-item"><span class="emis-pipe-item__label">JPEG quality</span>' +
+        pairRow("", p + "jpeg-min", p + "jpeg-max", "1", "60", "95") +
+        "</div></div>"
+      );
+    }
+
+    function captionFields(ch) {
+      const p = "emis-set-" + ch + "-";
+      return (
+        pipeItem(
+          p + "caption",
+          "Caption text overlay",
+          '<div class="emis-caption-fields" id="emis-set-' +
+            ch +
+            '-caption-fields">' +
+            '<p class="description">Drawn after unify. Upload TTF/OTF in Caption fonts at the bottom. MCP caption_* replaces these defaults.</p>' +
+            '<label class="emis-caption-text">Default text <textarea id="' +
+            p +
+            'caption-text" rows="4" maxlength="500"></textarea></label>' +
+            "<label>Font <select id=\"" +
+            p +
+            'caption-font"><option value="sans">sans</option><option value="serif">serif</option><option value="mono">mono</option><option value="custom">custom file</option></select></label>' +
+            '<label id="' +
+            p +
+            'caption-font-custom-row">Custom file <select id="' +
+            p +
+            'caption-font-custom"></select></label>' +
+            '<label><input type="checkbox" id="' +
+            p +
+            'caption-bold" /> Bold</label>' +
+            '<label><input type="checkbox" id="' +
+            p +
+            'caption-italic" /> Italic / cursive</label>' +
+            '<div class="emis-range"><span>Size px</span><label><input type="number" id="' +
+            p +
+            'caption-size" min="8" max="400" /></label></div>' +
+            '<label>Fill <input type="color" id="' +
+            p +
+            'caption-color" /></label>' +
+            '<div class="emis-range"><span>Stroke px (0 = off)</span><label><input type="number" id="' +
+            p +
+            'caption-stroke" min="0" max="20" /></label></div>' +
+            '<label>Stroke <input type="color" id="' +
+            p +
+            'caption-stroke-color" /></label>' +
+            pipeItem(
+              p + "caption-bg",
+              "Background overlay",
+              '<label>Color <input type="color" id="' +
+                p +
+                'caption-bg-color" /></label>' +
+                '<div class="emis-range"><span>Opacity %</span><label><input type="number" id="' +
+                p +
+                'caption-bg-opacity" min="0" max="100" /></label></div>' +
+                '<div class="emis-range"><span>Padding px</span><label><input type="number" id="' +
+                p +
+                'caption-bg-padding" min="0" max="80" /></label></div>' +
+                '<div class="emis-range"><span>Radius px</span><label><input type="number" id="' +
+                p +
+                'caption-bg-radius" min="0" max="80" /></label></div>'
+            ) +
+            "<label>Position <select id=\"" +
+            p +
+            'caption-mode"><option value="relative">relative % left/top</option><option value="fixed">fixed px left/top</option></select></label>' +
+            '<div class="emis-range"><span>Left</span><label><input type="number" id="' +
+            p +
+            'caption-left" step="0.1" min="0" max="8000" /></label></div>' +
+            '<div class="emis-range"><span>Top</span><label><input type="number" id="' +
+            p +
+            'caption-top" step="0.1" min="0" max="8000" /></label></div>' +
+            "</div>"
+        )
       );
     }
 
     function fillChannel(ch, title, explain) {
       const pipes = view.pipelines || {};
       const block = pipes[ch] || {};
-      const box = group(title);
+      const box = group(title, ch, true);
       box.insertAdjacentHTML(
         "beforeend",
         '<p class="description">' +
@@ -1099,14 +1322,36 @@
           '<label><input type="checkbox" id="emis-set-' +
           ch +
           '-unify" /> Unify pixels</label>' +
+          strengthFields(ch) +
           '<label><input type="checkbox" id="emis-set-' +
           ch +
           '-rename" /> Change filename (new path, busts CDN cache)</label>' +
-          strengthFields(ch)
+          captionFields(ch)
       );
       $("emis-set-" + ch + "-strip").checked = block.strip_meta !== false;
       $("emis-set-" + ch + "-unify").checked = block.unify !== false;
       $("emis-set-" + ch + "-rename").checked = !!block.rename_file;
+      $("emis-set-" + ch + "-caption").checked = !!block.caption;
+      $("emis-set-" + ch + "-caption-text").value = block.caption_text != null ? block.caption_text : "";
+      $("emis-set-" + ch + "-caption-font").value = block.caption_font || "sans";
+      fillFontSelect($("emis-set-" + ch + "-caption-font-custom"), block.caption_font_custom || "");
+      $("emis-set-" + ch + "-caption-bold").checked = !!block.caption_bold;
+      $("emis-set-" + ch + "-caption-italic").checked = !!block.caption_italic;
+      $("emis-set-" + ch + "-caption-size").value = block.caption_size != null ? block.caption_size : 28;
+      $("emis-set-" + ch + "-caption-color").value = block.caption_color || "#ffffff";
+      $("emis-set-" + ch + "-caption-stroke").value = block.caption_stroke != null ? block.caption_stroke : 0;
+      $("emis-set-" + ch + "-caption-stroke-color").value = block.caption_stroke_color || "#000000";
+      $("emis-set-" + ch + "-caption-bg").checked = !!block.caption_bg;
+      $("emis-set-" + ch + "-caption-bg-color").value = block.caption_bg_color || "#000000";
+      $("emis-set-" + ch + "-caption-bg-opacity").value =
+        block.caption_bg_opacity != null ? block.caption_bg_opacity : 55;
+      $("emis-set-" + ch + "-caption-bg-padding").value =
+        block.caption_bg_padding != null ? block.caption_bg_padding : 8;
+      $("emis-set-" + ch + "-caption-bg-radius").value =
+        block.caption_bg_radius != null ? block.caption_bg_radius : 4;
+      $("emis-set-" + ch + "-caption-mode").value = block.caption_mode === "fixed" ? "fixed" : "relative";
+      $("emis-set-" + ch + "-caption-left").value = block.caption_left != null ? block.caption_left : 4;
+      $("emis-set-" + ch + "-caption-top").value = block.caption_top != null ? block.caption_top : 4;
       $("emis-set-" + ch + "-unify-crop").checked = block.unify_crop !== false;
       $("emis-set-" + ch + "-unify-rotate").checked = block.unify_rotate !== false;
       $("emis-set-" + ch + "-unify-resize").checked = block.unify_resize !== false;
@@ -1127,6 +1372,28 @@
       $("emis-set-" + ch + "-highlights-amount").value =
         block.highlights_amount != null ? block.highlights_amount : 5;
       $("emis-set-" + ch + "-unify").addEventListener("change", syncPipeline);
+      $("emis-set-" + ch + "-caption").addEventListener("change", syncPipeline);
+      $("emis-set-" + ch + "-caption-bg").addEventListener("change", syncPipeline);
+      $("emis-set-" + ch + "-caption-font").addEventListener("change", syncPipeline);
+      $("emis-set-" + ch + "-caption-font-custom").addEventListener("change", function () {
+        previewCaptionChannel(ch);
+      });
+      $("emis-set-" + ch + "-caption-bold").addEventListener("change", function () {
+        previewCaptionChannel(ch);
+      });
+      $("emis-set-" + ch + "-caption-italic").addEventListener("change", function () {
+        previewCaptionChannel(ch);
+      });
+      [
+        "unify-crop",
+        "unify-rotate",
+        "unify-resize",
+        "unify-color",
+        "unify-grain",
+        "unify-highlights",
+      ].forEach(function (id) {
+        $("emis-set-" + ch + "-" + id).addEventListener("change", syncPipeline);
+      });
     }
 
     fillChannel("pick", "Pick pipeline", "When you save a search result to media.");
@@ -1134,7 +1401,7 @@
     fillChannel("library", "Library pipeline", "Uploads on this Library page and Bulk apply.");
     syncPipeline();
 
-    const hist = group("History");
+    const hist = group("History", "history", false);
     hist.insertAdjacentHTML(
       "beforeend",
       '<label>Keep last N records (10–200)</label><input type="number" id="emis-set-history-limit" min="10" max="200" />' +
@@ -1142,32 +1409,34 @@
     );
     $("emis-set-history-limit").value = view.history_limit != null ? view.history_limit : 50;
 
-    const danger = $("emis-settings-danger");
-    if (danger) {
-      danger.innerHTML =
-        "<h2>Danger</h2>" +
-        '<p class="description">Wipes the Image Studio log only. Media files in the library stay. This cannot be undone.</p>' +
-        '<button type="button" class="button emis-danger" id="emis-history-clear">Clear all history</button>';
-      on("emis-history-clear", "click", function () {
-        if (!window.confirm("Clear all Image Studio history? Media files stay.")) return;
-        if (!window.confirm("Last check: delete every history row. Continue?")) return;
-        status("Clearing history…", "wait");
-        spinBtn($("emis-history-clear"), true);
-        request("history/delete", "POST", { clear: true })
-          .then(function (res) {
-            spinBtn($("emis-history-clear"), false);
-            status(res.message || "Cleared", "ok");
-          })
-          .catch(function (err) {
-            spinBtn($("emis-history-clear"), false);
-            status(err.message, "err");
-          });
-      });
+    const dangerBody = group("Danger", "danger", true);
+    if (dangerBody.parentNode) {
+      dangerBody.parentNode.classList.add("emis-danger-zone");
     }
+    dangerBody.insertAdjacentHTML(
+      "beforeend",
+      '<p class="description">Wipes the Image Studio log only. Media files in the library stay. This cannot be undone.</p>' +
+        '<button type="button" class="button emis-danger" id="emis-history-clear">Clear all history</button>'
+    );
+    on("emis-history-clear", "click", function () {
+      if (!window.confirm("Clear all Image Studio history? Media files stay.")) return;
+      if (!window.confirm("Last check: delete every history row. Continue?")) return;
+      status("Clearing history…", "wait");
+      spinBtn($("emis-history-clear"), true);
+      request("history/delete", "POST", { clear: true })
+        .then(function (res) {
+          spinBtn($("emis-history-clear"), false);
+          status(res.message || "Cleared", "ok");
+        })
+        .catch(function (err) {
+          spinBtn($("emis-history-clear"), false);
+          status(err.message, "err");
+        });
+    });
 
     (catalog.pick || []).concat(catalog.generate || []).forEach(function (svc) {
       if (!svc.credentials || !svc.credentials.length) return;
-      const g = group(svc.label + " credentials");
+      const g = group(svc.label + " credentials", "cred-" + svc.slug, true);
       const stored = creds[svc.slug] || {};
       svc.credentials.forEach(function (field) {
         const lab = document.createElement("label");
@@ -1182,6 +1451,231 @@
         g.appendChild(lab);
         g.appendChild(inp);
       });
+    });
+
+    const fontsBody = group("Caption fonts", "fonts", false);
+    fontsBody.insertAdjacentHTML(
+      "beforeend",
+      '<p class="description">TTF or OTF, latin filename, max 8 MB. Upload and delete here. Then choose the file under Caption → custom file. WordPress user needs Administrator (manage_options).</p>' +
+        '<div id="emis-font-status" class="emis-font-status"></div>' +
+        '<div id="emis-font-list" class="emis-font-list"></div>' +
+        '<div class="emis-font-upload">' +
+        '<input type="file" id="emis-font-file" accept=".ttf,.otf,font/ttf,font/otf,application/font-sfnt" />' +
+        '<button type="button" class="button" id="emis-font-upload">Upload font</button>' +
+        "</div>"
+    );
+    renderFontDirStatus();
+    renderFontRows();
+    on("emis-font-upload", "click", function () {
+      const inp = $("emis-font-file");
+      const file = inp && inp.files && inp.files[0];
+      if (!file) {
+        status("Choose a .ttf or .otf file.", "err");
+        return;
+      }
+      const form = new FormData();
+      form.append("file", file, file.name);
+      form.append("filename", file.name);
+      status("Uploading font…", "wait");
+      spinBtn($("emis-font-upload"), true);
+      requestFile("fonts", form)
+        .then(function (res) {
+          spinBtn($("emis-font-upload"), false);
+          if (inp) inp.value = "";
+          applyFonts(res.fonts || [], res.fonts_dir);
+          status(res.message || "Font uploaded", "ok");
+        })
+        .catch(function (err) {
+          spinBtn($("emis-font-upload"), false);
+          status(err.message, "err");
+        });
+    });
+  }
+
+  function stackForKind(kind) {
+    if (kind === "serif") return 'Georgia, "Times New Roman", Times, serif';
+    if (kind === "mono") return 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace';
+    return 'system-ui, -apple-system, "Segoe UI", Arial, Helvetica, sans-serif';
+  }
+
+  function customFontFamily(filename) {
+    const name = String(filename || "").replace(/^.*[\\/]/, "");
+    if (!/^[a-zA-Z0-9._-]+\.(ttf|otf)$/i.test(name)) return "";
+    const family = "EMIS-" + name.replace(/[^a-zA-Z0-9]+/g, "-");
+    const id = "emis-ff-" + family;
+    if (!document.getElementById(id) && pluginUrl) {
+      const style = document.createElement("style");
+      style.id = id;
+      const fmt = /\.otf$/i.test(name) ? "opentype" : "truetype";
+      const url = pluginUrl + "assets/fonts/" + encodeURIComponent(name);
+      style.textContent =
+        '@font-face{font-family:"' +
+        family +
+        '";src:url("' +
+        url +
+        '") format("' +
+        fmt +
+        '");font-weight:100 900;font-style:normal italic;}';
+      document.head.appendChild(style);
+    }
+    return family;
+  }
+
+  function styleCaptionTextarea(node, font, custom, bold, italic) {
+    if (!node) return;
+    let family = stackForKind(font);
+    if (font === "custom" && custom) {
+      const loaded = customFontFamily(custom);
+      if (loaded) family = '"' + loaded + '", ' + family;
+    }
+    node.style.fontFamily = family;
+    node.style.fontWeight = bold ? "700" : "400";
+    node.style.fontStyle = italic ? "italic" : "normal";
+  }
+
+  function previewCaptionChannel(ch) {
+    const p = "emis-set-" + ch + "-";
+    const setNode = $(p + "caption-text");
+    const pageIds = { pick: "emis-pick-caption-text", generate: "emis-gen-caption-text", library: "emis-lib-caption-text" };
+    const pageNode = $(pageIds[ch]);
+    let font = "sans";
+    let custom = "";
+    let bold = false;
+    let italic = false;
+    if ($(p + "caption-font")) {
+      font = $(p + "caption-font").value || "sans";
+      custom = $(p + "caption-font-custom") ? $(p + "caption-font-custom").value : "";
+      bold = !!( $(p + "caption-bold") && $(p + "caption-bold").checked );
+      italic = !!( $(p + "caption-italic") && $(p + "caption-italic").checked );
+    } else {
+      const pipes = ((settings || (catalog && catalog.settings)) || {}).pipelines || {};
+      const block = pipes[ch] || {};
+      font = block.caption_font || "sans";
+      custom = block.caption_font_custom || "";
+      bold = !!block.caption_bold;
+      italic = !!block.caption_italic;
+    }
+    styleCaptionTextarea(setNode, font, custom, bold, italic);
+    styleCaptionTextarea(pageNode, font, custom, bold, italic);
+  }
+
+  function fontNames() {
+    return (catalog && catalog.fonts) || [];
+  }
+
+  function fillFontSelect(node, current) {
+    if (!node) return;
+    const names = fontNames();
+    const cur = String(current || node.value || "");
+    node.innerHTML = "";
+    const empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = names.length ? "Select a font…" : "Upload a font below";
+    node.appendChild(empty);
+    names.forEach(function (name) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      node.appendChild(opt);
+    });
+    if (cur && names.indexOf(cur) < 0) {
+      const missing = document.createElement("option");
+      missing.value = cur;
+      missing.textContent = cur + " (missing)";
+      node.appendChild(missing);
+    }
+    node.value = cur;
+  }
+
+  function fontsDir() {
+    return (catalog && catalog.fonts_dir) || {};
+  }
+
+  function fontsWritable() {
+    return fontsDir().writable !== false;
+  }
+
+  function applyFonts(names, dir) {
+    if (catalog) {
+      catalog.fonts = names || [];
+      if (dir) catalog.fonts_dir = dir;
+    }
+    ["pick", "generate", "library"].forEach(function (ch) {
+      fillFontSelect($("emis-set-" + ch + "-caption-font-custom"));
+      previewCaptionChannel(ch);
+    });
+    renderFontDirStatus();
+    renderFontRows();
+  }
+
+  function renderFontDirStatus() {
+    const box = $("emis-font-status");
+    if (!box) return;
+    const info = fontsDir();
+    const writable = info.writable !== false;
+    const user = info.php_user || "www-data";
+    const mode = info.mode ? " current mode " + info.mode : "";
+    const path = info.path || info.relative || "wp-content/plugins/easy-mcp-image-studio/assets/fonts/";
+    box.className = "emis-font-status " + (writable ? "is-ok" : "is-err");
+    box.innerHTML =
+      "<strong>" +
+      (writable ? "Folder is writable" : "Folder is not writable") +
+      "</strong>" +
+      "<code>" +
+      path +
+      "</code>" +
+      "PHP user: <code style=\"display:inline\">" +
+      user +
+      "</code>" +
+      mode +
+      ". Need: owner = that PHP user, directory <code style=\"display:inline\">chmod 775</code> (files 644). Example: <code>chown -R " +
+      user +
+      ":" +
+      user +
+      " assets/fonts && chmod 775 assets/fonts</code>";
+    const up = $("emis-font-upload");
+    const file = $("emis-font-file");
+    if (up) up.disabled = !writable;
+    if (file) file.disabled = !writable;
+  }
+
+  function renderFontRows() {
+    const list = $("emis-font-list");
+    if (!list) return;
+    const names = fontNames();
+    const canWrite = fontsWritable();
+    list.innerHTML = "";
+    if (!names.length) {
+      list.insertAdjacentHTML("beforeend", '<p class="description">No custom fonts yet.</p>');
+      return;
+    }
+    names.forEach(function (name) {
+      const row = document.createElement("div");
+      row.className = "emis-font-row";
+      const lab = document.createElement("code");
+      lab.textContent = name;
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "button button-small emis-danger";
+      del.textContent = "Delete";
+      del.disabled = !canWrite;
+      del.addEventListener("click", function () {
+        if (!window.confirm("Delete font " + name + "?")) return;
+        status("Deleting font…", "wait");
+        spinBtn(del, true);
+        request("fonts/delete", "POST", { filename: name })
+          .then(function (res) {
+            applyFonts(res.fonts || [], res.fonts_dir);
+            status(res.message || "Font deleted", "ok");
+          })
+          .catch(function (err) {
+            spinBtn(del, false);
+            status(err.message, "err");
+          });
+      });
+      row.appendChild(lab);
+      row.appendChild(del);
+      list.appendChild(row);
     });
   }
 
@@ -1302,7 +1796,7 @@
       $("emis-gen-result").innerHTML = "";
       busy("emis-gen-result", true);
       const flags = pipeFrom("emis-gen");
-      request("generate", "POST", {
+      request("generate", "POST", withCaptionText({
         provider: $("emis-gen-provider").value,
         model: $("emis-gen-model").value,
         size: genSize,
@@ -1311,7 +1805,8 @@
         strip_meta: flags.strip_meta,
         unify: flags.unify,
         rename_file: flags.rename_file,
-      })
+        caption: flags.caption,
+      }, flags))
         .then(function (res) {
           busy("emis-gen-result", false);
           spinBtn($("emis-gen-go"), false);
@@ -1339,6 +1834,10 @@
       form.append("strip_meta", flags.strip_meta ? "1" : "0");
       form.append("unify", flags.unify ? "1" : "0");
       form.append("rename_file", flags.rename_file ? "1" : "0");
+      form.append("caption", flags.caption ? "1" : "0");
+      if (flags.caption && flags.caption_text) {
+        form.append("caption_text", flags.caption_text);
+      }
       status("Uploading…", "wait");
       busy("emis-lib-grid", true);
       requestFile("upload", form)

@@ -80,9 +80,10 @@ final class StudioPage {
 			'emis-admin',
 			'EMIS',
 			[
-				'root'  => rest_url( 'easy-mcp-image-studio/v1/' ),
-				'nonce' => wp_create_nonce( 'wp_rest' ),
-				'page'  => $this->current_page(),
+				'root'      => rest_url( 'easy-mcp-image-studio/v1/' ),
+				'nonce'     => wp_create_nonce( 'wp_rest' ),
+				'page'      => $this->current_page(),
+				'pluginUrl' => EMIS_PLUGIN_URL,
 			]
 		);
 	}
@@ -247,7 +248,6 @@ final class StudioPage {
 			<section class="emis-panel" data-panel="settings">
 				<div id="emis-settings-form" class="emis-dynamic is-busy"></div>
 				<p><button type="button" class="button button-primary" id="emis-settings-save"><?php echo esc_html__( 'Save settings', 'easy-mcp-image-studio' ); ?></button></p>
-				<div class="emis-danger-zone" id="emis-settings-danger"></div>
 			</section>
 		<?php
 		$this->shell_end();
@@ -315,6 +315,17 @@ final class StudioPage {
 						<strong><?php echo esc_html__( 'Change filename', 'easy-mcp-image-studio' ); ?></strong>
 						<span class="description"><?php echo esc_html__( 'Off: keep the name (extension may become .jpg). On: new unique filename so CDN/browser cache cannot reuse the old path.', 'easy-mcp-image-studio' ); ?></span>
 					</span>
+				</label>
+				<label>
+					<input type="checkbox" id="emis-<?php echo esc_attr( $prefix ); ?>-caption" />
+					<span>
+						<strong><?php echo esc_html__( 'Caption text', 'easy-mcp-image-studio' ); ?></strong>
+						<span class="description"><?php echo esc_html__( 'Draw default text from Settings for this page (font, size, color, stroke, relative % or fixed px). MCP caption_* on a call replaces those defaults.', 'easy-mcp-image-studio' ); ?></span>
+					</span>
+				</label>
+				<label class="emis-caption-override">
+					<span><?php echo esc_html__( 'Custom caption', 'easy-mcp-image-studio' ); ?></span>
+					<textarea id="emis-<?php echo esc_attr( $prefix ); ?>-caption-text" rows="4" maxlength="500" placeholder="<?php echo esc_attr__( 'Empty = use Settings default', 'easy-mcp-image-studio' ); ?>"></textarea>
 				</label>
 			</div>
 		</div>

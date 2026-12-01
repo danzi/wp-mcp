@@ -10,12 +10,15 @@ use EasyMCP\ImageStudio\Application\Interactor\DeleteHistoryInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\GenerateImageInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\GetCatalogInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\GetSettingsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\DeleteCaptionFontInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ListCaptionFontsInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\ListHistoryInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\ListLibraryInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\PrepareMediaInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SaveMediaInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SaveSettingsInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SearchImagesInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\UploadCaptionFontInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadMediaInteractor;
 use EasyMCP\ImageStudio\Domain\Catalog\ServiceCatalog;
 use EasyMCP\ImageStudio\Domain\Logger\LoggerInterface;
@@ -24,6 +27,7 @@ use EasyMCP\ImageStudio\Domain\Repository\HttpClientInterface;
 use EasyMCP\ImageStudio\Domain\Repository\MediaRepositoryInterface;
 use EasyMCP\ImageStudio\Domain\Repository\SettingsRepositoryInterface;
 use EasyMCP\ImageStudio\Infrastructure\Http\WpHttpClient;
+use EasyMCP\ImageStudio\Infrastructure\Image\CaptionFontStore;
 use EasyMCP\ImageStudio\Infrastructure\Image\GdPixelPipeline;
 use EasyMCP\ImageStudio\Infrastructure\Image\ImagickPixelPipeline;
 use EasyMCP\ImageStudio\Infrastructure\Image\PixelPipelineFactory;
@@ -53,6 +57,7 @@ final class Container {
 		$this->services[ SettingsRepositoryInterface::class ] = new WpSettingsRepository( $this->get( ServiceCatalog::class ) );
 		$this->services[ HistoryRepositoryInterface::class ]  = new WpHistoryRepository( $this->get( SettingsRepositoryInterface::class ) );
 		$this->services[ MediaRepositoryInterface::class ]    = new WpMediaRepository();
+		$this->services[ CaptionFontStore::class ]            = new CaptionFontStore();
 		$this->services[ PixelPipelineFactory::class ]        = new PixelPipelineFactory(
 			new ImagickPixelPipeline(),
 			new GdPixelPipeline()
@@ -99,6 +104,18 @@ final class Container {
 			$this->get( ServiceCatalog::class ),
 			$this->get( SettingsRepositoryInterface::class ),
 			$this->get( HistoryRepositoryInterface::class ),
+			$this->get( CaptionFontStore::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ ListCaptionFontsInteractor::class ] = new ListCaptionFontsInteractor(
+			$this->get( CaptionFontStore::class )
+		);
+		$this->services[ UploadCaptionFontInteractor::class ] = new UploadCaptionFontInteractor(
+			$this->get( CaptionFontStore::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ DeleteCaptionFontInteractor::class ] = new DeleteCaptionFontInteractor(
+			$this->get( CaptionFontStore::class ),
 			$this->get( LoggerInterface::class )
 		);
 		$this->services[ GetSettingsInteractor::class ] = new GetSettingsInteractor(
@@ -180,7 +197,10 @@ final class Container {
 			$this->get( UploadMediaInteractor::class ),
 			$this->get( ListLibraryInteractor::class ),
 			$this->get( ApplyLibraryInteractor::class ),
-			$this->get( DeleteHistoryInteractor::class )
+			$this->get( DeleteHistoryInteractor::class ),
+			$this->get( ListCaptionFontsInteractor::class ),
+			$this->get( UploadCaptionFontInteractor::class ),
+			$this->get( DeleteCaptionFontInteractor::class )
 		);
 		add_action( 'rest_api_init', [ $rest, 'register' ] );
 

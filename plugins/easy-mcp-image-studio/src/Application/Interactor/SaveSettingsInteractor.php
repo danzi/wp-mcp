@@ -45,6 +45,9 @@ final class SaveSettingsInteractor {
 					'pick_rename_file'     => true,
 					'generate_rename_file' => true,
 					'library_rename_file'  => true,
+					'pick_caption'         => true,
+					'generate_caption'     => true,
+					'library_caption'      => true,
 				];
 				$filtered = [];
 				foreach ( $input as $key => $value ) {

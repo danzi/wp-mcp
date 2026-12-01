@@ -27,9 +27,10 @@ final class HandleUploadFilter {
 		if ( empty( $_POST['emis_studio_pipe'] ) ) {
 			return $upload;
 		}
-		$strip = ! empty( $_POST['emis_strip_meta'] );
-		$unify = ! empty( $_POST['emis_unify'] );
-		if ( ! $strip && ! $unify ) {
+		$strip   = ! empty( $_POST['emis_strip_meta'] );
+		$unify   = ! empty( $_POST['emis_unify'] );
+		$caption = ! empty( $_POST['emis_caption'] );
+		if ( ! $strip && ! $unify && ! $caption ) {
 			return $upload;
 		}
 		$path = isset( $upload['file'] ) ? (string) $upload['file'] : '';
@@ -51,9 +52,11 @@ final class HandleUploadFilter {
 				$type !== '' ? $type : 'image/jpeg',
 				pathinfo( $path, PATHINFO_FILENAME ),
 				[
-					'strip_meta'  => $strip,
-					'unify'       => $unify,
-					'rename_file' => ! empty( $_POST['emis_rename_file'] ),
+					'strip_meta'   => $strip,
+					'unify'        => $unify,
+					'rename_file'  => ! empty( $_POST['emis_rename_file'] ),
+					'caption'      => $caption,
+					'caption_text' => isset( $_POST['emis_caption_text'] ) ? wp_unslash( (string) $_POST['emis_caption_text'] ) : '',
 				],
 				false,
 				'library'

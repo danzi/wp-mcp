@@ -41,6 +41,9 @@ final class ImagickPixelPipeline implements PixelPipelineInterface {
 			if ( ! empty( $opts['unify'] ) && ! empty( $opts['grain'] ) ) {
 				$this->luma_grain( $im, $opts );
 			}
+			if ( TextOverlay::should_draw( $opts ) ) {
+				TextOverlay::annotate_imagick( $im, $opts );
+			}
 			$im->stripImage();
 			$im->setImageFormat( 'jpeg' );
 			$im->setImageCompression( \Imagick::COMPRESSION_JPEG );

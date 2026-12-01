@@ -13,6 +13,7 @@ use EasyMCP\ImageStudio\Application\Interactor\SaveMediaInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SearchImagesInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadMediaInteractor;
 use EasyMCP\ImageStudio\Domain\Logger\LoggerInterface;
+use EasyMCP\ImageStudio\Domain\Pipeline\CaptionConfig;
 
 final class RegisterAbilities {
 
@@ -59,7 +60,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio',
 			[
 				'label'       => 'Easy MCP Image Studio',
-				'description' => 'Pick, generate, upload, and process WordPress media. Pipeline: strip_meta and unify (crop/rotate/resize/color/grain). History and apply-library included.',
+				'description' => 'Pick, generate, upload, and process WordPress media. Pipeline: strip_meta, unify (crop/rotate/resize/color/grain), optional caption overlay. History and apply-library included.',
 			]
 		);
 	}
@@ -98,7 +99,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/catalog',
 			[
 				'label'               => 'Image studio catalog',
-				'description'         => 'Call first. Services, models, size cards, pipeline settings (strip_meta, unify, crop/rotate/resize/grain/jpeg ranges), last pick/generate/save/upload/apply. Then: search, generate (optional strip_meta/unify), save-to-media, upload, library, apply-library, history, delete-history.',
+				'description'         => 'Call first. Services, models, size cards, pipeline settings (strip_meta, unify, crop/rotate/resize/grain/jpeg, caption text/font/size/color/stroke/position per pick|generate|library). Then: search, generate (optional strip_meta/unify/caption_*), save-to-media, upload, library, apply-library, history, delete-history. Caption keys on a call replace that channel’s Settings defaults.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Catalog', true ),
 				'input_schema'        => [
@@ -147,21 +148,24 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/generate',
 			[
 				'label'               => 'Generate an image',
-				'description'         => 'Proxy generate via OpenAI or Grok (xAI). Pass prompt. Optional provider, model, size. save_to_media default true: file is in the WordPress library. Settings strip_meta / unify run on save (JPEG, no Signature in description). Response: media_id (= attachment_id), url / source_url / large_url on THIS site. Reuse media_id as featured_image_id and wp:image id, src=url. Do not upload again.',
+				'description'         => 'Proxy generate via OpenAI or Grok (xAI). Pass prompt. Optional provider, model, size. save_to_media default true: file is in the WordPress library. Settings strip_meta / unify / caption run on save (JPEG). Pass caption or caption_text/font/size/color/stroke/mode/left/top to replace generate-pipeline defaults for this call only. Response: media_id (= attachment_id), url / source_url / large_url on THIS site. Reuse media_id as featured_image_id and wp:image id, src=url. Do not upload again.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Generate' ),
 				'input_schema'        => [
 					'type'       => 'object',
-					'properties' => [
-						'prompt'        => [ 'type' => 'string', 'description' => 'Image prompt (required).' ],
-						'provider'      => [ 'type' => 'string', 'description' => 'openai or grok. Default from settings.' ],
-						'model'         => [ 'type' => 'string', 'description' => 'Provider model slug.' ],
-						'size'          => [ 'type' => 'string', 'description' => 'Size card id from catalog.' ],
-						'save_to_media' => [ 'type' => 'boolean', 'description' => 'Save to media library. Default from settings (usually true).' ],
-						'strip_meta'    => [ 'type' => 'boolean', 'description' => 'Override settings: strip EXIF/XMP/C2PA on save.' ],
-						'unify'         => [ 'type' => 'boolean', 'description' => 'Override settings: run pixel unify on save.' ],
-						'post_id'       => [ 'type' => 'integer', 'description' => 'Optional parent post for the attachment.' ],
-					],
+					'properties' => array_merge(
+						[
+							'prompt'        => [ 'type' => 'string', 'description' => 'Image prompt (required).' ],
+							'provider'      => [ 'type' => 'string', 'description' => 'openai or grok. Default from settings.' ],
+							'model'         => [ 'type' => 'string', 'description' => 'Provider model slug.' ],
+							'size'          => [ 'type' => 'string', 'description' => 'Size card id from catalog.' ],
+							'save_to_media' => [ 'type' => 'boolean', 'description' => 'Save to media library. Default from settings (usually true).' ],
+							'strip_meta'    => [ 'type' => 'boolean', 'description' => 'Override settings: strip EXIF/XMP/C2PA on save.' ],
+							'unify'         => [ 'type' => 'boolean', 'description' => 'Override settings: run pixel unify on save.' ],
+							'post_id'       => [ 'type' => 'integer', 'description' => 'Optional parent post for the attachment.' ],
+						],
+						CaptionConfig::ability_properties()
+					),
 					'required'   => [ 'prompt' ],
 				],
 				'output_schema'       => $ok,
@@ -191,7 +195,7 @@ final class RegisterAbilities {
 						'source'     => [ 'type' => 'string' ],
 						'strip_meta' => [ 'type' => 'boolean' ],
 						'unify'      => [ 'type' => 'boolean' ],
-					],
+					] + CaptionConfig::ability_properties(),
 					'required'   => [ 'url' ],
 				],
 				'output_schema'       => $ok,
@@ -247,7 +251,7 @@ final class RegisterAbilities {
 						'post_id'      => [ 'type' => 'integer' ],
 						'strip_meta'   => [ 'type' => 'boolean' ],
 						'unify'        => [ 'type' => 'boolean' ],
-					],
+					] + CaptionConfig::ability_properties(),
 					'required'   => [ 'bytes_base64' ],
 				],
 				'output_schema'       => $ok,
@@ -291,16 +295,19 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/apply-library',
 			[
 				'label'               => 'Apply pipeline to media',
-				'description'         => 'Runs strip-meta / unify on existing media IDs (max 50). Keeps attachment IDs, rewrites the file to JPEG. Optional strip_meta / unify override settings.',
+				'description'         => 'Runs strip-meta / unify / caption on existing media IDs (max 50). Keeps attachment IDs, rewrites the file to JPEG. Optional strip_meta / unify / caption_* override settings.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Apply Library' ),
 				'input_schema'        => [
 					'type'       => 'object',
-					'properties' => [
-						'ids'        => [ 'type' => 'array', 'items' => [ 'type' => 'integer' ] ],
-						'strip_meta' => [ 'type' => 'boolean' ],
-						'unify'      => [ 'type' => 'boolean' ],
-					],
+					'properties' => array_merge(
+						[
+							'ids'        => [ 'type' => 'array', 'items' => [ 'type' => 'integer' ] ],
+							'strip_meta' => [ 'type' => 'boolean' ],
+							'unify'      => [ 'type' => 'boolean' ],
+						],
+						CaptionConfig::ability_properties()
+					),
 					'required'   => [ 'ids' ],
 				],
 				'output_schema'       => $ok,

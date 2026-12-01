@@ -8,23 +8,27 @@ use EasyMCP\ImageStudio\Domain\Catalog\ServiceCatalog;
 use EasyMCP\ImageStudio\Domain\Logger\LoggerInterface;
 use EasyMCP\ImageStudio\Domain\Repository\HistoryRepositoryInterface;
 use EasyMCP\ImageStudio\Domain\Repository\SettingsRepositoryInterface;
+use EasyMCP\ImageStudio\Infrastructure\Image\CaptionFontStore;
 
 final class GetCatalogInteractor {
 
 	private ServiceCatalog $catalog;
 	private SettingsRepositoryInterface $settings;
 	private HistoryRepositoryInterface $history;
+	private CaptionFontStore $fonts;
 	private LoggerInterface $logger;
 
 	public function __construct(
 		ServiceCatalog $catalog,
 		SettingsRepositoryInterface $settings,
 		HistoryRepositoryInterface $history,
+		CaptionFontStore $fonts,
 		LoggerInterface $logger
 	) {
 		$this->catalog  = $catalog;
 		$this->settings = $settings;
 		$this->history  = $history;
+		$this->fonts    = $fonts;
 		$this->logger   = $logger;
 	}
 
@@ -40,6 +44,8 @@ final class GetCatalogInteractor {
 				[
 					'settings' => $this->settings->public_view(),
 					'last'     => $last,
+					'fonts'     => $this->fonts->list_names(),
+					'fonts_dir' => $this->fonts->status(),
 				]
 			)
 		);

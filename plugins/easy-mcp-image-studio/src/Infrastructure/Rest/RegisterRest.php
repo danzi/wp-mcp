@@ -13,6 +13,9 @@ use EasyMCP\ImageStudio\Application\Interactor\ListLibraryInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SaveMediaInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SaveSettingsInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SearchImagesInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\DeleteCaptionFontInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ListCaptionFontsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\UploadCaptionFontInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadMediaInteractor;
 
 final class RegisterRest {
@@ -28,6 +31,9 @@ final class RegisterRest {
 	private ListLibraryInteractor $library;
 	private ApplyLibraryInteractor $apply;
 	private DeleteHistoryInteractor $delete_history;
+	private ListCaptionFontsInteractor $list_fonts;
+	private UploadCaptionFontInteractor $upload_font;
+	private DeleteCaptionFontInteractor $delete_font;
 
 	public function __construct(
 		GetCatalogInteractor $catalog,
@@ -40,7 +46,10 @@ final class RegisterRest {
 		UploadMediaInteractor $upload,
 		ListLibraryInteractor $library,
 		ApplyLibraryInteractor $apply,
-		DeleteHistoryInteractor $delete_history
+		DeleteHistoryInteractor $delete_history,
+		ListCaptionFontsInteractor $list_fonts,
+		UploadCaptionFontInteractor $upload_font,
+		DeleteCaptionFontInteractor $delete_font
 	) {
 		$this->catalog         = $catalog;
 		$this->get_settings    = $get_settings;
@@ -53,6 +62,9 @@ final class RegisterRest {
 		$this->library         = $library;
 		$this->apply           = $apply;
 		$this->delete_history  = $delete_history;
+		$this->list_fonts      = $list_fonts;
+		$this->upload_font     = $upload_font;
+		$this->delete_font     = $delete_font;
 	}
 
 	public function register(): void {
@@ -210,6 +222,40 @@ final class RegisterRest {
 					return rest_ensure_response( $this->delete_history->execute( is_array( $body ) ? $body : [] ) );
 				},
 				'permission_callback' => [ $this, 'can_upload' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/fonts',
+			[
+				[
+					'methods'             => 'GET',
+					'callback'            => function () {
+						return rest_ensure_response( $this->list_fonts->execute() );
+					},
+					'permission_callback' => [ $this, 'can_upload' ],
+				],
+				[
+					'methods'             => 'POST',
+					'callback'            => function ( \WP_REST_Request $request ) {
+						return rest_ensure_response( $this->upload_font->execute( $this->upload_input( $request ) ) );
+					},
+					'permission_callback' => [ $this, 'can_manage' ],
+				],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/fonts/delete',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->delete_font->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_manage' ],
 			]
 		);
 	}

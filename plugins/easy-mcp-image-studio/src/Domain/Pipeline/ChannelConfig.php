@@ -49,6 +49,7 @@ final class ChannelConfig {
 				'unify'       => true,
 				'rename_file' => $rename,
 			],
+			CaptionConfig::defaults(),
 			self::strength_defaults()
 		);
 	}

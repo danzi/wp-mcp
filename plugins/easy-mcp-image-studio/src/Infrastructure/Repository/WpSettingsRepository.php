@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace EasyMCP\ImageStudio\Infrastructure\Repository;
 
 use EasyMCP\ImageStudio\Domain\Catalog\ServiceCatalog;
+use EasyMCP\ImageStudio\Domain\Pipeline\CaptionConfig;
 use EasyMCP\ImageStudio\Domain\Pipeline\ChannelConfig;
 use EasyMCP\ImageStudio\Domain\Repository\SettingsRepositoryInterface;
 
@@ -116,6 +117,9 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			'pick_rename_file',
 			'generate_rename_file',
 			'library_rename_file',
+			'pick_caption',
+			'generate_caption',
+			'library_caption',
 			'strip_meta',
 			'unify',
 			'unify_crop',
@@ -168,9 +172,10 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			}
 		}
 		foreach ( ChannelConfig::channels() as $channel ) {
-			$strip_key  = $channel . '_strip_meta';
-			$unify_key  = $channel . '_unify';
-			$rename_key = $channel . '_rename_file';
+			$strip_key   = $channel . '_strip_meta';
+			$unify_key   = $channel . '_unify';
+			$rename_key  = $channel . '_rename_file';
+			$caption_key = $channel . '_caption';
 			if ( ! isset( $next['pipelines'][ $channel ] ) || ! is_array( $next['pipelines'][ $channel ] ) ) {
 				$next['pipelines'][ $channel ] = ChannelConfig::channel_defaults( $channel );
 			}
@@ -183,9 +188,13 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			if ( array_key_exists( $rename_key, $next ) ) {
 				$next['pipelines'][ $channel ]['rename_file'] = (bool) $next[ $rename_key ];
 			}
-			$next[ $strip_key ]  = ! empty( $next['pipelines'][ $channel ]['strip_meta'] );
-			$next[ $unify_key ]  = ! empty( $next['pipelines'][ $channel ]['unify'] );
-			$next[ $rename_key ] = ! empty( $next['pipelines'][ $channel ]['rename_file'] );
+			if ( array_key_exists( $caption_key, $next ) ) {
+				$next['pipelines'][ $channel ]['caption'] = (bool) $next[ $caption_key ];
+			}
+			$next[ $strip_key ]   = ! empty( $next['pipelines'][ $channel ]['strip_meta'] );
+			$next[ $unify_key ]   = ! empty( $next['pipelines'][ $channel ]['unify'] );
+			$next[ $rename_key ]  = ! empty( $next['pipelines'][ $channel ]['rename_file'] );
+			$next[ $caption_key ] = ! empty( $next['pipelines'][ $channel ]['caption'] );
 		}
 		if ( array_key_exists( 'debug', $input ) ) {
 			update_option( 'emis_debug', ! empty( $input['debug'] ) ? 1 : 0 );
@@ -297,6 +306,7 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 		$legacy['strip_meta']  = $this->flag( $stored, $channel . '_strip_meta', $this->flag( $stored, 'strip_meta', (bool) $base['strip_meta'] ) );
 		$legacy['unify']       = $this->flag( $stored, $channel . '_unify', $this->flag( $stored, 'unify', (bool) $base['unify'] ) );
 		$legacy['rename_file'] = $this->flag( $stored, $channel . '_rename_file', (bool) $base['rename_file'] );
+		$legacy['caption']     = $this->flag( $stored, $channel . '_caption', (bool) $base['caption'] );
 		$block = [];
 		if ( isset( $stored['pipelines'][ $channel ] ) && is_array( $stored['pipelines'][ $channel ] ) ) {
 			$block = $stored['pipelines'][ $channel ];
@@ -316,6 +326,7 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 				$out[ $flag ] = (bool) $input[ $flag ];
 			}
 		}
+		$out = CaptionConfig::sanitize( $input, $out );
 		$floats = [
 			'crop_min'   => [ 0.5, 20.0 ],
 			'crop_max'   => [ 0.5, 20.0 ],

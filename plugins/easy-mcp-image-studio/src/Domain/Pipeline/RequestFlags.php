@@ -22,7 +22,7 @@ final class RequestFlags {
 		if ( array_key_exists( 'rename_file', $input ) ) {
 			$out['rename_file'] = self::as_bool( $input['rename_file'] );
 		}
-		return $out;
+		return array_merge( $out, CaptionConfig::from_input( $input ) );
 	}
 
 	/**
