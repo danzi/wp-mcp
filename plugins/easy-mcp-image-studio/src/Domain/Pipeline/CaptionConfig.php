@@ -32,6 +32,42 @@ final class CaptionConfig {
 	}
 
 	/**
+	 * MCP/JSON-schema clients fill omitted booleans as false and strings as "".
+	 * Those would override Settings and skip the overlay. Drop them so only
+	 * real values (or dashboard REST, which sends the checkbox) win.
+	 *
+	 * @param array<string, mixed> $input
+	 * @return array<string, mixed>
+	 */
+	public static function drop_schema_fillers( array $input ): array {
+		if ( array_key_exists( 'caption', $input ) && ( $input['caption'] === null || $input['caption'] === '' ) ) {
+			unset( $input['caption'] );
+		}
+		foreach ( [ 'caption_bg', 'caption_bold', 'caption_italic' ] as $key ) {
+			if ( ! array_key_exists( $key, $input ) ) {
+				continue;
+			}
+			if ( self::is_unset_flag( $input[ $key ] ) ) {
+				unset( $input[ $key ] );
+			}
+		}
+		foreach ( self::field_map() as $full => $_short ) {
+			if ( ! array_key_exists( $full, $input ) ) {
+				continue;
+			}
+			$val = $input[ $full ];
+			if ( $val === null ) {
+				unset( $input[ $full ] );
+				continue;
+			}
+			if ( is_string( $val ) && trim( $val ) === '' ) {
+				unset( $input[ $full ] );
+			}
+		}
+		return $input;
+	}
+
+	/**
 	 * Keys present on the request replace stored pipeline values.
 	 *
 	 * @param array<string, mixed> $input
@@ -42,23 +78,23 @@ final class CaptionConfig {
 		if ( isset( $input['caption'] ) && is_array( $input['caption'] ) ) {
 			$nested = $input['caption'];
 			$out['caption'] = true;
-			if ( array_key_exists( 'enabled', $nested ) ) {
+			if ( array_key_exists( 'enabled', $nested ) && $nested['enabled'] !== null && $nested['enabled'] !== '' ) {
 				$out['caption'] = RequestFlags::as_bool( $nested['enabled'] );
-			} elseif ( array_key_exists( 'on', $nested ) ) {
+			} elseif ( array_key_exists( 'on', $nested ) && $nested['on'] !== null && $nested['on'] !== '' ) {
 				$out['caption'] = RequestFlags::as_bool( $nested['on'] );
 			}
 			foreach ( self::field_map() as $full => $short ) {
-				if ( array_key_exists( $full, $nested ) ) {
+				if ( array_key_exists( $full, $nested ) && ! self::is_blank( $nested[ $full ] ) ) {
 					$out[ $full ] = $nested[ $full ];
-				} elseif ( array_key_exists( $short, $nested ) ) {
+				} elseif ( array_key_exists( $short, $nested ) && ! self::is_blank( $nested[ $short ] ) ) {
 					$out[ $full ] = $nested[ $short ];
 				}
 			}
-		} elseif ( array_key_exists( 'caption', $input ) ) {
+		} elseif ( array_key_exists( 'caption', $input ) && $input['caption'] !== null && $input['caption'] !== '' ) {
 			$out['caption'] = RequestFlags::as_bool( $input['caption'] );
 		}
 		foreach ( self::field_map() as $full => $_short ) {
-			if ( array_key_exists( $full, $input ) ) {
+			if ( array_key_exists( $full, $input ) && ! self::is_blank( $input[ $full ] ) ) {
 				$out[ $full ] = $input[ $full ];
 			}
 		}
@@ -94,10 +130,10 @@ final class CaptionConfig {
 	 */
 	public static function sanitize( array $input, array $current ): array {
 		$out = array_merge( self::defaults(), $current );
-		if ( array_key_exists( 'caption', $input ) ) {
+		if ( array_key_exists( 'caption', $input ) && $input['caption'] !== null && $input['caption'] !== '' ) {
 			$out['caption'] = RequestFlags::as_bool( $input['caption'] );
 		}
-		if ( array_key_exists( 'caption_text', $input ) ) {
+		if ( array_key_exists( 'caption_text', $input ) && ! self::is_blank( $input['caption_text'] ) ) {
 			$out['caption_text'] = self::text( $input['caption_text'] );
 		}
 		if ( array_key_exists( 'caption_font', $input ) ) {
@@ -164,18 +200,18 @@ final class CaptionConfig {
 		return [
 			'caption'              => [
 				'type'        => 'boolean',
-				'description' => 'Draw caption. Omit to use Settings. true/false overrides the checkbox. Other caption_* keys on the same call replace Settings defaults; omitted keys stay as stored.',
+				'description' => 'Overlay on/off for THIS call. Omit the key = use Settings (Generate/Pick/Library pipeline). true = draw (Settings text unless caption_text is set). false = no text overlay, even if Settings has caption on. Pass false only when you want a clean image.',
 			],
-			'caption_text'         => [ 'type' => 'string', 'description' => 'Caption string. Replaces the Settings default for this call.' ],
-			'caption_font'         => [ 'type' => 'string', 'description' => 'sans | serif | mono | custom' ],
-			'caption_font_custom'  => [ 'type' => 'string', 'description' => 'When font=custom: .ttf/.otf filename in plugin assets/fonts/.' ],
-			'caption_bold'         => [ 'type' => 'boolean' ],
-			'caption_italic'       => [ 'type' => 'boolean', 'description' => 'Cursive / italic.' ],
-			'caption_size'         => [ 'type' => 'integer', 'description' => 'Font size in px (8–400).' ],
-			'caption_color'        => [ 'type' => 'string', 'description' => 'Fill hex, e.g. #ffffff.' ],
-			'caption_stroke'       => [ 'type' => 'integer', 'description' => 'Outline width in px. 0 = none.' ],
-			'caption_stroke_color' => [ 'type' => 'string', 'description' => 'Outline hex, e.g. #000000.' ],
-			'caption_bg'           => [ 'type' => 'boolean', 'description' => 'Draw a padded background behind the caption.' ],
+			'caption_text'         => [ 'type' => 'string', 'description' => 'Overlay string for this call. Ignored if caption is false. Omit to use Settings default text.' ],
+			'caption_font'         => [ 'type' => 'string', 'description' => 'sans | serif | mono | custom. Omit = Settings.' ],
+			'caption_font_custom'  => [ 'type' => 'string', 'description' => 'When font=custom: .ttf/.otf filename in uploads/easy-mcp-image-studio/fonts/ (survives plugin updates).' ],
+			'caption_bold'         => [ 'type' => 'boolean', 'description' => 'Bold. Omit = Settings.' ],
+			'caption_italic'       => [ 'type' => 'boolean', 'description' => 'Cursive / italic. Omit = Settings.' ],
+			'caption_size'         => [ 'type' => 'integer', 'description' => 'Font size in px (8–400). Omit = Settings.' ],
+			'caption_color'        => [ 'type' => 'string', 'description' => 'Fill hex, e.g. #ffffff. Omit = Settings.' ],
+			'caption_stroke'       => [ 'type' => 'integer', 'description' => 'Outline width in px. 0 = none. Omit = Settings.' ],
+			'caption_stroke_color' => [ 'type' => 'string', 'description' => 'Outline hex, e.g. #000000. Omit = Settings.' ],
+			'caption_bg'           => [ 'type' => 'boolean', 'description' => 'Padded background behind the caption. Omit = Settings.' ],
 			'caption_bg_color'     => [ 'type' => 'string', 'description' => 'Background hex, e.g. #000000.' ],
 			'caption_bg_opacity'   => [ 'type' => 'integer', 'description' => 'Background opacity 0–100.' ],
 			'caption_bg_padding'   => [ 'type' => 'integer', 'description' => 'Background padding in px (0–80).' ],
@@ -184,6 +220,30 @@ final class CaptionConfig {
 			'caption_left'         => [ 'type' => 'number', 'description' => 'X from left: % if relative, px if fixed.' ],
 			'caption_top'          => [ 'type' => 'number', 'description' => 'Y from top: % if relative, px if fixed.' ],
 		];
+	}
+
+	/**
+	 * @param mixed $value
+	 */
+	private static function is_unset_flag( $value ): bool {
+		if ( $value === null || $value === '' ) {
+			return true;
+		}
+		if ( is_bool( $value ) ) {
+			return $value === false;
+		}
+		if ( is_int( $value ) || is_float( $value ) ) {
+			return (int) $value === 0;
+		}
+		$raw = strtolower( trim( (string) $value ) );
+		return in_array( $raw, [ '0', 'false', 'off', 'no', 'null' ], true );
+	}
+
+	/**
+	 * @param mixed $value
+	 */
+	private static function is_blank( $value ): bool {
+		return $value === null || ( is_string( $value ) && trim( $value ) === '' );
 	}
 
 	/**

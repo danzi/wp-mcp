@@ -99,7 +99,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/catalog',
 			[
 				'label'               => 'Image studio catalog',
-				'description'         => 'Call first before generate. generate[].accepts is the contract: size_format, size_ids or aspect@megapixels, model_ids. Per Replicate model: models[].accepts.aspects and pixels (Schnell only 0.25 and 1). Grok has no 2:3; vertical is 3:4@1k or 9:16@1k. Then: search, generate, save-to-media, upload, library, apply-library, history, delete-history.',
+				'description'         => 'Call first before generate. generate[].accepts is the contract: size_format, size_ids or aspect@megapixels, model_ids. Per Replicate model: models[].accepts.aspects and pixels (Schnell only 0.25 and 1). Grok has no 2:3; vertical is 3:4@1k or 9:16@1k. Caption overlay: omit caption to use Settings; caption=true draws; caption=false skips text. Then: search, generate, save-to-media, upload, library, apply-library, history, delete-history.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Catalog', true ),
 				'input_schema'        => [
@@ -148,7 +148,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/generate',
 			[
 				'label'               => 'Generate an image',
-				'description'         => 'Proxy generate via OpenAI, Grok (xAI), or Replicate. Pass prompt. Optional provider, model, size. Replicate: also aspect_ratio (1:1, 16:9, 9:16, 3:2, 2:3, 4:3, 3:4) and pixels (0.25–2). Models: black-forest-labs/flux-2-klein-4b, black-forest-labs/flux-schnell. save_to_media default true: file is in the WordPress library. Settings strip_meta / unify / caption run on save (JPEG). Pass caption or caption_text/font/size/color/stroke/mode/left/top to replace generate-pipeline defaults for this call only. Response: media_id (= attachment_id), url / source_url / large_url on THIS site. Reuse media_id as featured_image_id and wp:image id, src=url. Do not upload again.',
+				'description'         => 'Proxy generate via OpenAI, Grok (xAI), or Replicate. Pass prompt. Optional provider, model, size. Replicate: also aspect_ratio (1:1, 16:9, 9:16, 3:2, 2:3, 4:3, 3:4) and pixels (0.25–2). Models: black-forest-labs/flux-2-klein-4b, black-forest-labs/flux-schnell. save_to_media default true: file is in the WordPress library. Settings strip_meta / unify run on save (JPEG). Caption overlay: omit caption = Settings Generate pipeline; caption=true = draw; caption=false = no text on this image. Optional caption_text/font/size/color/stroke/mode/left/top replace Settings for this call. Response includes caption true/false. media_id (= attachment_id), url / source_url / large_url on THIS site. Reuse media_id as featured_image_id and wp:image id, src=url. Do not upload again.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Generate' ),
 				'input_schema'        => [
@@ -172,7 +172,7 @@ final class RegisterAbilities {
 				],
 				'output_schema'       => $ok,
 				'execute_callback'    => function ( array $input ) {
-					return $this->generate->execute( $input );
+					return $this->generate->execute( CaptionConfig::drop_schema_fillers( $input ) );
 				},
 				'permission_callback' => function () {
 					return current_user_can( 'upload_files' );
@@ -202,7 +202,7 @@ final class RegisterAbilities {
 				],
 				'output_schema'       => $ok,
 				'execute_callback'    => function ( array $input ) {
-					return $this->save->execute( $input );
+					return $this->save->execute( CaptionConfig::drop_schema_fillers( $input ) );
 				},
 				'permission_callback' => function () {
 					return current_user_can( 'upload_files' );
@@ -260,7 +260,7 @@ final class RegisterAbilities {
 				'execute_callback'    => function ( array $input ) {
 					$decoded = ! empty( $input['bytes_base64'] ) ? base64_decode( (string) $input['bytes_base64'], true ) : '';
 					$input['bytes'] = is_string( $decoded ) ? $decoded : '';
-					return $this->upload->execute( $input );
+					return $this->upload->execute( CaptionConfig::drop_schema_fillers( $input ) );
 				},
 				'permission_callback' => function () {
 					return current_user_can( 'upload_files' );
@@ -297,7 +297,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/apply-library',
 			[
 				'label'               => 'Apply pipeline to media',
-				'description'         => 'Runs strip-meta / unify / caption on existing media IDs (max 50). Keeps attachment IDs, rewrites the file to JPEG. Optional strip_meta / unify / caption_* override settings.',
+				'description'         => 'Runs strip-meta / unify / caption on existing media IDs (max 50). Keeps attachment IDs, rewrites the file to JPEG. Optional strip_meta / unify override settings. Caption: omit = Settings; caption=true draws; caption=false skips overlay. caption_* replace style/text for this call.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Apply Library' ),
 				'input_schema'        => [
@@ -314,7 +314,7 @@ final class RegisterAbilities {
 				],
 				'output_schema'       => $ok,
 				'execute_callback'    => function ( array $input ) {
-					return $this->apply->execute( $input );
+					return $this->apply->execute( CaptionConfig::drop_schema_fillers( $input ) );
 				},
 				'permission_callback' => function () {
 					return current_user_can( 'upload_files' );

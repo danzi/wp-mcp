@@ -1622,7 +1622,7 @@
     const fontsBody = group("Caption fonts", "fonts", false);
     fontsBody.insertAdjacentHTML(
       "beforeend",
-      '<p class="description">TTF or OTF, latin filename, max 8 MB. Upload and delete here. Then choose the file under Caption → custom file. WordPress user needs Administrator (manage_options).</p>' +
+      '<p class="description">TTF or OTF, latin filename, max 8 MB. Stored in uploads (not the plugin folder), so updates do not delete them. Then choose the file under Caption → custom file. WordPress user needs Administrator (manage_options).</p>' +
         '<div id="emis-font-status" class="emis-font-status"></div>' +
         '<div id="emis-font-list" class="emis-font-list"></div>' +
         '<div class="emis-font-upload">' +
@@ -1673,7 +1673,10 @@
       const style = document.createElement("style");
       style.id = id;
       const fmt = /\.otf$/i.test(name) ? "opentype" : "truetype";
-      const url = pluginUrl + "assets/fonts/" + encodeURIComponent(name);
+      const base = String((fontsDir().url || "")).replace(/\/?$/, "/");
+      const url = base
+        ? base + encodeURIComponent(name)
+        : pluginUrl + "assets/fonts/" + encodeURIComponent(name);
       style.textContent =
         '@font-face{font-family:"' +
         family +
@@ -1781,7 +1784,7 @@
     const writable = info.writable !== false;
     const user = info.php_user || "www-data";
     const mode = info.mode ? " current mode " + info.mode : "";
-    const path = info.path || info.relative || "wp-content/plugins/easy-mcp-image-studio/assets/fonts/";
+    const path = info.relative || info.path || "wp-content/uploads/easy-mcp-image-studio/fonts/";
     box.className = "emis-font-status " + (writable ? "is-ok" : "is-err");
     box.innerHTML =
       "<strong>" +
@@ -1798,7 +1801,11 @@
       user +
       ":" +
       user +
-      " assets/fonts && chmod 775 assets/fonts</code>";
+      " " +
+      path +
+      " && chmod 775 " +
+      path +
+      "</code>";
     const up = $("emis-font-upload");
     const file = $("emis-font-file");
     if (up) up.disabled = !writable;

@@ -27,21 +27,11 @@ final class FontResolver {
 				}
 			}
 		}
-		throw new StudioException( 'Caption font not found (' . $kind . '). Put a .ttf in assets/fonts/ or install DejaVu/Liberation.', 'caption_font_missing' );
+		throw new StudioException( 'Caption font not found (' . $kind . '). Upload a .ttf to uploads/easy-mcp-image-studio/fonts/ or install DejaVu/Liberation.', 'caption_font_missing' );
 	}
 
 	private static function plugin_font( string $custom ): string {
-		$name = basename( str_replace( '\\', '/', $custom ) );
-		if ( ! preg_match( '/^[a-zA-Z0-9._-]+\.(ttf|otf)$/i', $name ) ) {
-			throw new StudioException( 'Custom font must be a .ttf or .otf filename in assets/fonts/.', 'caption_font_invalid' );
-		}
-		$dir  = realpath( EMIS_PLUGIN_DIR . 'assets/fonts' );
-		$full = EMIS_PLUGIN_DIR . 'assets/fonts/' . $name;
-		$real = is_readable( $full ) ? realpath( $full ) : false;
-		if ( $dir === false || $real === false || strpos( $real, $dir ) !== 0 ) {
-			throw new StudioException( 'Custom font not found: assets/fonts/' . $name, 'caption_font_missing' );
-		}
-		return $real;
+		return ( new CaptionFontStore() )->absolute_path( $custom );
 	}
 
 	public static function fallback( string $except = '' ): string {
@@ -98,7 +88,9 @@ final class FontResolver {
 	 * @return list<string>
 	 */
 	private static function dirs(): array {
+		$uploads = ( new CaptionFontStore() )->dir() . '/';
 		return [
+			$uploads,
 			EMIS_PLUGIN_DIR . 'assets/fonts/',
 			'/usr/share/fonts/truetype/dejavu/',
 			'/usr/share/fonts/truetype/liberation/',

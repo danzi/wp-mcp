@@ -163,6 +163,7 @@ final class GenerateImageInteractor {
 					'size'     => $size,
 					'prompt'   => $prompt,
 					'saved'    => $media !== null,
+					'caption'  => $media ? ! empty( $prepared['caption'] ) : false,
 				],
 				$card
 			);
@@ -192,6 +193,7 @@ final class GenerateImageInteractor {
 						'prompt'   => $prompt,
 						'meta'     => $made['meta'],
 						'saved'    => $media !== null,
+						'caption'  => $media ? ! empty( $prepared['caption'] ) : false,
 						'message'  => $media
 							? 'Image generated and saved to media. Use media_id / url on the site, do not re-upload.'
 							: 'Image generated but not saved to media.',
