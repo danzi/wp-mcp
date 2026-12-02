@@ -309,30 +309,49 @@ final class WpMediaRepository implements MediaRepositoryInterface {
 		}
 	}
 
+	private function size_url( int $id, string $size, string $fallback ): string {
+		$file = get_attached_file( $id );
+		$meta = wp_get_attachment_metadata( $id );
+		if ( is_string( $file ) && $file !== '' && is_array( $meta ) && ! empty( $meta['sizes'][ $size ]['file'] ) ) {
+			$path = trailingslashit( dirname( $file ) ) . (string) $meta['sizes'][ $size ]['file'];
+			if ( ! is_file( $path ) ) {
+				return $fallback;
+			}
+		}
+		$src = wp_get_attachment_image_url( $id, $size );
+		return is_string( $src ) && $src !== '' ? $src : $fallback;
+	}
+
+	private function with_bust( string $url, int $bust ): string {
+		if ( $url === '' ) {
+			return '';
+		}
+		return add_query_arg( 'emis', (string) $bust, $url );
+	}
+
 	/**
 	 * @return array<string, mixed>
 	 */
 	private function card( int $id ): array {
 		$full  = wp_get_attachment_url( $id );
 		$full  = is_string( $full ) ? $full : '';
-		$large = wp_get_attachment_image_url( $id, 'large' );
-		$large = is_string( $large ) && $large !== '' ? $large : $full;
-		$thumb = wp_get_attachment_image_url( $id, 'thumbnail' );
-		$thumb = is_string( $thumb ) && $thumb !== '' ? $thumb : $large;
+		$large = $this->size_url( $id, 'large', $full );
+		$thumb = $this->size_url( $id, 'thumbnail', $large !== '' ? $large : $full );
 		$edit  = get_edit_post_link( $id, 'raw' );
 		$file  = get_attached_file( $id );
 		$mime  = get_post_mime_type( $id );
 		$post  = get_post( $id );
 		$bytes = is_string( $file ) && is_file( $file ) ? filesize( $file ) : 0;
 		$mtime = is_string( $file ) && is_file( $file ) ? (int) filemtime( $file ) : 0;
+		$bust  = $mtime > 0 ? $mtime : time();
 		return [
 			'media_id'      => $id,
 			'attachment_id' => $id,
 			'title'         => $post instanceof \WP_Post ? $post->post_title : '',
 			'url'           => $full,
 			'source_url'    => $full,
-			'large_url'     => $large,
-			'thumb'         => $thumb,
+			'large_url'     => $this->with_bust( $large !== '' ? $large : $full, $bust ),
+			'thumb'         => $this->with_bust( $thumb !== '' ? $thumb : $full, $bust ),
 			'mime'          => is_string( $mime ) ? $mime : '',
 			'filename'      => is_string( $file ) ? basename( $file ) : '',
 			'bytes'         => is_int( $bytes ) ? $bytes : 0,

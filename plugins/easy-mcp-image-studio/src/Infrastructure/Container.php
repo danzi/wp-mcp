@@ -18,6 +18,7 @@ use EasyMCP\ImageStudio\Application\Interactor\PrepareMediaInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SaveMediaInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SaveSettingsInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\SearchImagesInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\TestConnectionInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadCaptionFontInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadMediaInteractor;
 use EasyMCP\ImageStudio\Domain\Catalog\ServiceCatalog;
@@ -39,6 +40,7 @@ use EasyMCP\ImageStudio\Infrastructure\Rest\RegisterRest;
 use EasyMCP\ImageStudio\Infrastructure\Service\GenerateServiceFactory;
 use EasyMCP\ImageStudio\Infrastructure\Service\GrokGenerateService;
 use EasyMCP\ImageStudio\Infrastructure\Service\OpenAiGenerateService;
+use EasyMCP\ImageStudio\Infrastructure\Service\ReplicateGenerateService;
 use EasyMCP\ImageStudio\Infrastructure\Service\PickServiceFactory;
 use EasyMCP\ImageStudio\Infrastructure\Service\UnsplashPickService;
 use EasyMCP\ImageStudio\Infrastructure\Service\WikimediaPickService;
@@ -93,11 +95,22 @@ final class Container {
 			$this->get( ServiceCatalog::class ),
 			$this->get( LoggerInterface::class )
 		);
+		$replicate = new ReplicateGenerateService(
+			$this->get( HttpClientInterface::class ),
+			$this->get( SettingsRepositoryInterface::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ ReplicateGenerateService::class ] = $replicate;
 		$this->services[ GenerateServiceFactory::class ] = new GenerateServiceFactory(
 			[
-				'openai' => $openai,
-				'grok'   => $grok,
+				'openai'    => $openai,
+				'grok'      => $grok,
+				'replicate' => $replicate,
 			]
+		);
+		$this->services[ TestConnectionInteractor::class ] = new TestConnectionInteractor(
+			$replicate,
+			$this->get( LoggerInterface::class )
 		);
 
 		$this->services[ GetCatalogInteractor::class ] = new GetCatalogInteractor(
@@ -200,7 +213,8 @@ final class Container {
 			$this->get( DeleteHistoryInteractor::class ),
 			$this->get( ListCaptionFontsInteractor::class ),
 			$this->get( UploadCaptionFontInteractor::class ),
-			$this->get( DeleteCaptionFontInteractor::class )
+			$this->get( DeleteCaptionFontInteractor::class ),
+			$this->get( TestConnectionInteractor::class )
 		);
 		add_action( 'rest_api_init', [ $rest, 'register' ] );
 

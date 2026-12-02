@@ -35,6 +35,8 @@ final class SaveSettingsInteractor {
 					'generate_provider'    => true,
 					'generate_model'       => true,
 					'generate_size'        => true,
+					'generate_aspect'      => true,
+					'generate_pixels'      => true,
 					'save_to_media'        => true,
 					'pick_strip_meta'      => true,
 					'pick_unify'           => true,

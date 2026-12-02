@@ -16,6 +16,7 @@ use EasyMCP\ImageStudio\Application\Interactor\SearchImagesInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\DeleteCaptionFontInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\ListCaptionFontsInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadCaptionFontInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\TestConnectionInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadMediaInteractor;
 
 final class RegisterRest {
@@ -34,6 +35,7 @@ final class RegisterRest {
 	private ListCaptionFontsInteractor $list_fonts;
 	private UploadCaptionFontInteractor $upload_font;
 	private DeleteCaptionFontInteractor $delete_font;
+	private TestConnectionInteractor $test_connection;
 
 	public function __construct(
 		GetCatalogInteractor $catalog,
@@ -49,7 +51,8 @@ final class RegisterRest {
 		DeleteHistoryInteractor $delete_history,
 		ListCaptionFontsInteractor $list_fonts,
 		UploadCaptionFontInteractor $upload_font,
-		DeleteCaptionFontInteractor $delete_font
+		DeleteCaptionFontInteractor $delete_font,
+		TestConnectionInteractor $test_connection
 	) {
 		$this->catalog         = $catalog;
 		$this->get_settings    = $get_settings;
@@ -64,7 +67,8 @@ final class RegisterRest {
 		$this->delete_history  = $delete_history;
 		$this->list_fonts      = $list_fonts;
 		$this->upload_font     = $upload_font;
-		$this->delete_font     = $delete_font;
+		$this->delete_font      = $delete_font;
+		$this->test_connection  = $test_connection;
 	}
 
 	public function register(): void {
@@ -101,6 +105,19 @@ final class RegisterRest {
 					},
 					'permission_callback' => [ $this, 'can_upload' ],
 				],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/test-connection',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->test_connection->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_upload' ],
 			]
 		);
 

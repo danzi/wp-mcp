@@ -49,13 +49,19 @@ final class WpHttpClient implements HttpClientInterface {
 		$res = wp_remote_get(
 			$url,
 			[
-				'timeout' => $timeout,
-				'headers' => $headers,
+				'timeout'     => $timeout,
+				'headers'     => $headers,
+				'redirection' => 5,
 			]
 		);
 		$out = $this->unwrap( $res );
 		if ( $out['status'] < 200 || $out['status'] >= 300 || $out['body'] === '' ) {
-			throw new StudioException( 'Image download failed HTTP ' . $out['status'], 'download_failed' );
+			$host = (string) wp_parse_url( $url, PHP_URL_HOST );
+			$hint = trim( preg_replace( '/\s+/', ' ', substr( $out['body'], 0, 120 ) ) );
+			throw new StudioException(
+				'Image download failed HTTP ' . $out['status'] . ( $host !== '' ? ' from ' . $host : '' ) . ( $hint !== '' ? ': ' . $hint : '' ),
+				'download_failed'
+			);
 		}
 		return $out['body'];
 	}

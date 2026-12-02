@@ -99,7 +99,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/catalog',
 			[
 				'label'               => 'Image studio catalog',
-				'description'         => 'Call first. Services, models, size cards, pipeline settings (strip_meta, unify, crop/rotate/resize/grain/jpeg, caption text/font/size/color/stroke/position per pick|generate|library). Then: search, generate (optional strip_meta/unify/caption_*), save-to-media, upload, library, apply-library, history, delete-history. Caption keys on a call replace that channel’s Settings defaults.',
+				'description'         => 'Call first. Services, models, size cards, Replicate aspect_ratio/pixels and estimated cost, pipeline settings (strip_meta, unify, crop/rotate/resize/grain/jpeg, caption text/font/size/color/stroke/position per pick|generate|library). Then: search, generate (optional strip_meta/unify/caption_*), save-to-media, upload, library, apply-library, history, delete-history. Caption keys on a call replace that channel’s Settings defaults.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Catalog', true ),
 				'input_schema'        => [
@@ -148,7 +148,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/generate',
 			[
 				'label'               => 'Generate an image',
-				'description'         => 'Proxy generate via OpenAI or Grok (xAI). Pass prompt. Optional provider, model, size. save_to_media default true: file is in the WordPress library. Settings strip_meta / unify / caption run on save (JPEG). Pass caption or caption_text/font/size/color/stroke/mode/left/top to replace generate-pipeline defaults for this call only. Response: media_id (= attachment_id), url / source_url / large_url on THIS site. Reuse media_id as featured_image_id and wp:image id, src=url. Do not upload again.',
+				'description'         => 'Proxy generate via OpenAI, Grok (xAI), or Replicate. Pass prompt. Optional provider, model, size. Replicate: also aspect_ratio (1:1, 16:9, 9:16, 3:2, 2:3, 4:3, 3:4) and pixels (0.25–2). Models: black-forest-labs/flux-2-klein-4b, black-forest-labs/flux-schnell. save_to_media default true: file is in the WordPress library. Settings strip_meta / unify / caption run on save (JPEG). Pass caption or caption_text/font/size/color/stroke/mode/left/top to replace generate-pipeline defaults for this call only. Response: media_id (= attachment_id), url / source_url / large_url on THIS site. Reuse media_id as featured_image_id and wp:image id, src=url. Do not upload again.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Generate' ),
 				'input_schema'        => [
@@ -156,9 +156,11 @@ final class RegisterAbilities {
 					'properties' => array_merge(
 						[
 							'prompt'        => [ 'type' => 'string', 'description' => 'Image prompt (required).' ],
-							'provider'      => [ 'type' => 'string', 'description' => 'openai or grok. Default from settings.' ],
+							'provider'      => [ 'type' => 'string', 'description' => 'openai, grok, or replicate. Default from settings.' ],
 							'model'         => [ 'type' => 'string', 'description' => 'Provider model slug.' ],
-							'size'          => [ 'type' => 'string', 'description' => 'Size card id from catalog.' ],
+							'size'          => [ 'type' => 'string', 'description' => 'Size card id from catalog. Replicate: 1:1@1 style aspect@pixels.' ],
+							'aspect_ratio'  => [ 'type' => 'string', 'description' => 'Replicate only: 1:1, 16:9, 9:16, 3:2, 2:3, 4:3, 3:4.' ],
+							'pixels'        => [ 'type' => 'string', 'description' => 'Replicate only: megapixels as string, e.g. 1 or 0.25.' ],
 							'save_to_media' => [ 'type' => 'boolean', 'description' => 'Save to media library. Default from settings (usually true).' ],
 							'strip_meta'    => [ 'type' => 'boolean', 'description' => 'Override settings: strip EXIF/XMP/C2PA on save.' ],
 							'unify'         => [ 'type' => 'boolean', 'description' => 'Override settings: run pixel unify on save.' ],

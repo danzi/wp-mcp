@@ -23,6 +23,13 @@
 	color: #1e7e34;
 }
 
+.emis-cost {
+	margin: 0;
+	font-weight: 600;
+	color: #1d2327;
+	align-self: flex-end;
+}
+
 .emis-panel.is-hidden {
 	display: none;
 }
@@ -127,6 +134,16 @@
 	height: auto;
 	border: 1px solid #dcdcde;
 	background: #fff;
+}
+
+#emis-gen-prompt {
+	min-height: 8em;
+}
+
+.emis-used-prompt,
+.emis-hist-card__lead {
+	white-space: pre-wrap;
+	word-break: break-word;
 }
 
 .emis-hist-bar {

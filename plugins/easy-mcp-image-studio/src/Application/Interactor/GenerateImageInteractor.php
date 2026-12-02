@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace EasyMCP\ImageStudio\Application\Interactor;
 
 use EasyMCP\ImageStudio\Domain\ApiResponse;
+use EasyMCP\ImageStudio\Domain\Catalog\ReplicateModels;
 use EasyMCP\ImageStudio\Domain\Catalog\ServiceCatalog;
 use EasyMCP\ImageStudio\Domain\Exception\StudioException;
 use EasyMCP\ImageStudio\Domain\Logger\LoggerInterface;
@@ -62,12 +63,30 @@ final class GenerateImageInteractor {
 			$size = isset( $input['size'] ) && trim( (string) $input['size'] ) !== ''
 				? trim( (string) $input['size'] )
 				: ( (string) $cfg['generate_size'] !== '' ? (string) $cfg['generate_size'] : $this->catalog->default_size( $provider ) );
+			$aspect = isset( $input['aspect_ratio'] ) ? trim( (string) $input['aspect_ratio'] ) : '';
+			$pixels = isset( $input['pixels'] ) ? trim( (string) $input['pixels'] ) : '';
+			if ( $provider === 'replicate' ) {
+				$parsed = ReplicateModels::parse_size( $size );
+				if ( $aspect === '' ) {
+					$aspect = isset( $cfg['generate_aspect'] ) && (string) $cfg['generate_aspect'] !== ''
+						? (string) $cfg['generate_aspect']
+						: $parsed['aspect'];
+				}
+				if ( $pixels === '' ) {
+					$pixels = isset( $cfg['generate_pixels'] ) && (string) $cfg['generate_pixels'] !== ''
+						? (string) $cfg['generate_pixels']
+						: $parsed['pixels'];
+				}
+				$size = ReplicateModels::size_id( $aspect, $pixels );
+			}
 			$save = array_key_exists( 'save_to_media', $input ) ? (bool) $input['save_to_media'] : (bool) $cfg['save_to_media'];
 			$parent = isset( $input['post_id'] ) ? (int) $input['post_id'] : 0;
 			$params = [
-				'prompt' => $prompt,
-				'model'  => $model,
-				'size'   => $size,
+				'prompt'       => $prompt,
+				'model'        => $model,
+				'size'         => $size,
+				'aspect_ratio' => $aspect,
+				'pixels'       => $pixels,
 			];
 			$made = $this->factory->get( $provider )->generate( $params );
 			$media = null;
@@ -100,14 +119,17 @@ final class GenerateImageInteractor {
 				'filename'      => '',
 				'edit_link'     => null,
 			];
-			$this->settings->save(
-				[
-					'generate_provider' => $provider,
-					'generate_model'    => $model,
-					'generate_size'     => $size,
-					'save_to_media'     => $save,
-				]
-			);
+			$prefs = [
+				'generate_provider' => $provider,
+				'generate_model'    => $model,
+				'generate_size'     => $size,
+				'save_to_media'     => $save,
+			];
+			if ( $provider === 'replicate' ) {
+				$prefs['generate_aspect'] = $aspect;
+				$prefs['generate_pixels'] = $pixels;
+			}
+			$this->settings->save( $prefs );
 			$params['provider'] = $provider;
 			$this->history->remember(
 				'generate',

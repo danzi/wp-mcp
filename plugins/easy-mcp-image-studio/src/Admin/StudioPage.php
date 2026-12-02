@@ -136,7 +136,7 @@ final class StudioPage {
 	public function render_generate(): void {
 		$this->shell(
 			'Generate',
-			__( 'OpenAI or Grok. Size cards below. Strip/unify run when saving to media.', 'easy-mcp-image-studio' )
+			__( 'OpenAI, Grok, or Replicate. Size as a picture. Strip/unify run when saving to media.', 'easy-mcp-image-studio' )
 		);
 		?>
 			<section class="emis-panel" data-panel="generate">
@@ -151,10 +151,16 @@ final class StudioPage {
 							</label>
 						</div>
 						<label class="emis-block"><?php echo esc_html__( 'Prompt', 'easy-mcp-image-studio' ); ?>
-							<textarea id="emis-gen-prompt" rows="4" class="large-text"></textarea>
+							<textarea id="emis-gen-prompt" rows="8" class="large-text"></textarea>
 						</label>
-						<p class="description"><?php echo esc_html__( 'Size as a picture. OpenAI uses pixels. Grok uses aspect + 1k/2k.', 'easy-mcp-image-studio' ); ?></p>
+						<p class="description" id="emis-gen-size-hint"><?php echo esc_html__( 'Size as a picture. OpenAI uses pixels. Grok uses aspect + 1k/2k. Replicate: aspect cards, megapixels separately.', 'easy-mcp-image-studio' ); ?></p>
 						<div class="emis-sizes emis-dynamic is-busy" id="emis-gen-sizes"></div>
+						<div class="emis-row emis-replicate-geo is-hidden" id="emis-gen-replicate">
+							<label><?php echo esc_html__( 'Megapixels', 'easy-mcp-image-studio' ); ?>
+								<select id="emis-gen-pixels"></select>
+							</label>
+							<p class="emis-cost" id="emis-gen-cost"></p>
+						</div>
 						<div class="emis-actions">
 							<button type="button" class="button button-primary" id="emis-gen-go"><?php echo esc_html__( 'Generate', 'easy-mcp-image-studio' ); ?></button>
 							<label class="emis-inline emis-save-flag">
@@ -325,7 +331,7 @@ final class StudioPage {
 				</label>
 				<label class="emis-caption-override">
 					<span><?php echo esc_html__( 'Custom caption', 'easy-mcp-image-studio' ); ?></span>
-					<textarea id="emis-<?php echo esc_attr( $prefix ); ?>-caption-text" rows="4" maxlength="500" placeholder="<?php echo esc_attr__( 'Empty = use Settings default', 'easy-mcp-image-studio' ); ?>"></textarea>
+					<textarea id="emis-<?php echo esc_attr( $prefix ); ?>-caption-text" rows="6" placeholder="<?php echo esc_attr__( 'Empty = use Settings default', 'easy-mcp-image-studio' ); ?>"></textarea>
 				</label>
 			</div>
 		</div>

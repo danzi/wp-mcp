@@ -223,16 +223,61 @@
     return list[0] || null;
   }
 
+  function sizeList(provider) {
+    const model = currentGenModel(provider);
+    if (model && model.sizes && model.sizes.length) return model.sizes;
+    return (provider && provider.sizes) || [];
+  }
+
+  function parseSizeId(id) {
+    const raw = String(id || "");
+    const at = raw.indexOf("@");
+    if (at > 0) {
+      return { aspect: raw.slice(0, at), pixels: raw.slice(at + 1) };
+    }
+    return { aspect: raw || "1:1", pixels: "1" };
+  }
+
+  function currentPixels() {
+    return $("emis-gen-pixels") && $("emis-gen-pixels").value
+      ? $("emis-gen-pixels").value
+      : (settings && settings.generate_pixels) || "1";
+  }
+
+  function replicateSizeId() {
+    return parseSizeId(genSize).aspect + "@" + currentPixels();
+  }
+
+  function cardIsOn(card) {
+    if (card.id === genSize) return true;
+    return parseSizeId(genSize).aspect === (card.aspect || card.id);
+  }
+
+  function fillReplicatePixels(provider) {
+    const sel = $("emis-gen-pixels");
+    if (!sel) return;
+    const model = currentGenModel(provider);
+    const pixels = (model && model.pixels) || (provider && provider.pixels) || [];
+    const items = pixels.map(function (p) {
+      return { slug: String(p), label: String(p) + " MP" };
+    });
+    fillSelect(sel, items, "slug", "label", (settings && settings.generate_pixels) || "1");
+    if (!sel.value && items[0]) sel.value = items[0].slug;
+  }
+
   function renderSizes(provider) {
     const wrap = $("emis-gen-sizes");
     if (!wrap) return;
     wrap.innerHTML = "";
-    const sizes = (provider && provider.sizes) || [];
-    if (!genSize && sizes[0]) genSize = sizes[0].id;
+    const sizes = sizeList(provider);
+    const valid = sizes.some(function (s) {
+      return cardIsOn(s);
+    });
+    if (!valid) genSize = sizes[0] ? sizes[0].id : "";
     sizes.forEach(function (card) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "emis-size" + (card.id === genSize ? " is-on" : "");
+      btn.className = "emis-size" + (cardIsOn(card) ? " is-on" : "");
       btn.setAttribute("data-size", card.id);
       const box = document.createElement("span");
       box.className = "emis-size__box";
@@ -248,10 +293,48 @@
         wrap.querySelectorAll(".emis-size").forEach(function (el) {
           el.classList.toggle("is-on", el.getAttribute("data-size") === genSize);
         });
-        savePrefs({ generate_size: genSize }).catch(function () {});
+        const prefs = { generate_size: genSize };
+        if (provider && provider.slug === "replicate") {
+          prefs.generate_aspect = card.aspect || card.id;
+          prefs.generate_pixels = currentPixels();
+          prefs.generate_size = replicateSizeId();
+          updateReplicateCost(currentGenModel(provider));
+        }
+        savePrefs(prefs).catch(function () {});
       });
       wrap.appendChild(btn);
     });
+    if (provider && provider.slug === "replicate") {
+      updateReplicateCost(currentGenModel(provider));
+    }
+  }
+
+  function currentGenModel(provider) {
+    const slug = $("emis-gen-model") ? $("emis-gen-model").value : "";
+    const models = (provider && provider.models) || [];
+    for (let i = 0; i < models.length; i += 1) {
+      if (models[i].slug === slug) return models[i];
+    }
+    return models[0] || null;
+  }
+
+  function updateReplicateCost(model) {
+    const node = $("emis-gen-cost");
+    if (!node) return;
+    if (!model) {
+      node.textContent = "";
+      node.classList.add("is-hidden");
+      return;
+    }
+    const pixels = Number(currentPixels() || 1);
+    let usd = 0;
+    if (model.price_mode === "per_mp") {
+      usd = pixels * Number(model.price_usd_per_mp || 0);
+    } else {
+      usd = Number(model.price_usd_per_image || 0);
+    }
+    node.textContent = "Estimated cost: $" + usd.toFixed(5);
+    node.classList.remove("is-hidden");
   }
 
   function onProviderChange() {
@@ -259,25 +342,42 @@
     const slug = $("emis-gen-provider").value;
     const provider = providerOf(slug);
     fillSelect($("emis-gen-model"), (provider && provider.models) || [], "slug", "label", settings && settings.generate_model);
-    const valid = ((provider && provider.sizes) || []).some(function (s) {
-      return s.id === genSize;
-    });
-    if (!valid) genSize = settings && settings.generate_size ? settings.generate_size : "";
+    const geo = $("emis-gen-replicate");
+    if (geo) geo.classList.toggle("is-hidden", slug !== "replicate");
+    if (slug === "replicate") {
+      if (settings && settings.generate_size) genSize = settings.generate_size;
+      else if (settings && settings.generate_aspect) genSize = settings.generate_aspect;
+      fillReplicatePixels(provider);
+    } else {
+      genSize = settings && settings.generate_size ? settings.generate_size : "";
+    }
     renderSizes(provider);
   }
 
   function renderMediaPreview(host, res) {
     host.innerHTML = "";
-    if (!res || !res.url) return;
-    const img = document.createElement("img");
-    img.src = res.large_url || res.url;
-    img.alt = res.title || res.prompt || "";
-    host.appendChild(img);
+    if (!res) return;
+    const src = res.url || res.large_url || "";
+    if (src) {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = res.title || res.prompt || "";
+      img.addEventListener("error", function () {
+        if (res.large_url && img.src !== res.large_url) img.src = res.large_url;
+      });
+      host.appendChild(img);
+    }
     const meta = document.createElement("p");
     meta.className = "description";
     const id = res.media_id || res.attachment_id || "";
     meta.textContent = id ? "media_id " + id + " · " + (res.url || "") : res.url || "";
     host.appendChild(meta);
+    if (res.prompt) {
+      const prompt = document.createElement("p");
+      prompt.className = "emis-used-prompt";
+      prompt.textContent = res.prompt;
+      host.appendChild(prompt);
+    }
   }
 
   function renderPick(items) {
@@ -414,16 +514,27 @@
     return ids;
   }
 
-  function bustGridThumbs(ids) {
+  function bustGridThumbs(ids, updated) {
     const want = {};
+    const fresh = {};
     (ids || []).forEach(function (id) {
       want[Number(id)] = true;
+    });
+    (updated || []).forEach(function (item) {
+      if (item && item.media_id) fresh[Number(item.media_id)] = item;
     });
     const t = Date.now();
     document.querySelectorAll("#wp-media-grid .attachment").forEach(function (el) {
       const id = Number(el.getAttribute("data-id"));
       if (!want[id]) return;
+      const item = fresh[id];
+      const next = item && (item.thumb || item.large_url || item.url);
       el.querySelectorAll("img").forEach(function (img) {
+        if (next) {
+          img.setAttribute("src", next);
+          if (img.dataset) img.dataset.src = next;
+          return;
+        }
         const src = img.getAttribute("src") || "";
         if (!src) return;
         const clean = src.replace(/([?&])emis=\d+/g, "").replace(/[?&]$/, "");
@@ -431,6 +542,13 @@
       });
       if (window.wp && wp.media && wp.media.attachment) {
         const att = wp.media.attachment(id);
+        if (att && item) {
+          att.set({
+            url: item.url || att.get("url"),
+            filename: item.filename || att.get("filename"),
+            mime: item.mime || att.get("mime"),
+          });
+        }
         if (att && att.fetch) att.fetch();
       }
     });
@@ -500,7 +618,7 @@
       .then(function (res) {
         libBusy(false);
         showApplyResult(res, ids);
-        bustGridThumbs(ids);
+        bustGridThumbs(ids, res.updated || []);
       })
       .catch(function (err) {
         libBusy(false);
@@ -877,7 +995,7 @@
       body.appendChild(facts);
       const lead = document.createElement("p");
       lead.className = "emis-hist-card__lead";
-      lead.textContent = String(params.prompt || params.query || params.url || params.filename || params.title || "").slice(0, 220);
+      lead.textContent = String(params.prompt || params.query || params.url || params.filename || params.title || "");
       body.appendChild(lead);
       const details = document.createElement("details");
       const sum = document.createElement("summary");
@@ -1250,7 +1368,7 @@
             '<p class="description">Drawn after unify. Upload TTF/OTF in Caption fonts at the bottom. MCP caption_* replaces these defaults.</p>' +
             '<label class="emis-caption-text">Default text <textarea id="' +
             p +
-            'caption-text" rows="4" maxlength="500"></textarea></label>' +
+            'caption-text" rows="6"></textarea></label>' +
             "<label>Font <select id=\"" +
             p +
             'caption-font"><option value="sans">sans</option><option value="serif">serif</option><option value="mono">mono</option><option value="custom">custom file</option></select></label>' +
@@ -1451,6 +1569,29 @@
         g.appendChild(lab);
         g.appendChild(inp);
       });
+      if (svc.has_test) {
+        const row = document.createElement("p");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "button";
+        btn.id = "emis-test-" + svc.slug;
+        btn.textContent = "Test connection";
+        row.appendChild(btn);
+        g.appendChild(row);
+        on("emis-test-" + svc.slug, "click", function () {
+          status("Testing " + svc.label + "…", "wait");
+          spinBtn(btn, true);
+          request("test-connection", "POST", { provider: svc.slug })
+            .then(function (res) {
+              spinBtn(btn, false);
+              status(res.message || "Connection successful.", "ok");
+            })
+            .catch(function (err) {
+              spinBtn(btn, false);
+              status(err.message, "err");
+            });
+        });
+      }
     });
 
     const fontsBody = group("Caption fonts", "fonts", false);
@@ -1761,7 +1902,23 @@
       });
     });
     on("emis-gen-model", "change", function () {
+      const provider = providerOf($("emis-gen-provider").value);
+      if (provider && provider.slug === "replicate") {
+        fillReplicatePixels(provider);
+        renderSizes(provider);
+      }
       savePrefs({ generate_model: $("emis-gen-model").value }).catch(function () {});
+    });
+    on("emis-gen-pixels", "change", function () {
+      const provider = providerOf($("emis-gen-provider") ? $("emis-gen-provider").value : "");
+      if (provider && provider.slug === "replicate") {
+        updateReplicateCost(currentGenModel(provider));
+        savePrefs({
+          generate_pixels: currentPixels(),
+          generate_aspect: parseSizeId(genSize).aspect,
+          generate_size: replicateSizeId(),
+        }).catch(function () {});
+      }
     });
     on("emis-gen-save", "change", function () {
       savePrefs({ save_to_media: $("emis-gen-save").checked }).catch(function () {});
@@ -1796,8 +1953,9 @@
       $("emis-gen-result").innerHTML = "";
       busy("emis-gen-result", true);
       const flags = pipeFrom("emis-gen");
-      request("generate", "POST", withCaptionText({
-        provider: $("emis-gen-provider").value,
+      const provider = $("emis-gen-provider").value;
+      const payload = {
+        provider: provider,
         model: $("emis-gen-model").value,
         size: genSize,
         prompt: $("emis-gen-prompt").value,
@@ -1806,7 +1964,13 @@
         unify: flags.unify,
         rename_file: flags.rename_file,
         caption: flags.caption,
-      }, flags))
+      };
+      if (provider === "replicate") {
+        payload.aspect_ratio = parseSizeId(genSize).aspect;
+        payload.pixels = currentPixels();
+        payload.size = payload.aspect_ratio + "@" + payload.pixels;
+      }
+      request("generate", "POST", withCaptionText(payload, flags))
         .then(function (res) {
           busy("emis-gen-result", false);
           spinBtn($("emis-gen-go"), false);

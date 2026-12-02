@@ -33,6 +33,8 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			'generate_provider'   => $this->slug( isset( $stored['generate_provider'] ) ? (string) $stored['generate_provider'] : $defaults['generate_provider'], 'generate' ),
 			'generate_model'      => isset( $stored['generate_model'] ) ? sanitize_text_field( (string) $stored['generate_model'] ) : (string) $defaults['generate_model'],
 			'generate_size'       => isset( $stored['generate_size'] ) ? sanitize_text_field( (string) $stored['generate_size'] ) : (string) $defaults['generate_size'],
+			'generate_aspect'     => isset( $stored['generate_aspect'] ) ? sanitize_text_field( (string) $stored['generate_aspect'] ) : (string) $defaults['generate_aspect'],
+			'generate_pixels'     => isset( $stored['generate_pixels'] ) ? sanitize_text_field( (string) $stored['generate_pixels'] ) : (string) $defaults['generate_pixels'],
 			'save_to_media'       => array_key_exists( 'save_to_media', $stored ) ? (bool) $stored['save_to_media'] : (bool) $defaults['save_to_media'],
 			'pick_strip_meta'     => $this->flag( $stored, 'pick_strip_meta', $this->flag( $stored, 'strip_meta', (bool) $defaults['pick_strip_meta'] ) ),
 			'pick_unify'          => $this->flag( $stored, 'pick_unify', $this->flag( $stored, 'unify', (bool) $defaults['pick_unify'] ) ),
@@ -103,6 +105,12 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 		}
 		if ( array_key_exists( 'generate_size', $input ) ) {
 			$next['generate_size'] = sanitize_text_field( (string) $input['generate_size'] );
+		}
+		if ( array_key_exists( 'generate_aspect', $input ) ) {
+			$next['generate_aspect'] = sanitize_text_field( (string) $input['generate_aspect'] );
+		}
+		if ( array_key_exists( 'generate_pixels', $input ) ) {
+			$next['generate_pixels'] = sanitize_text_field( (string) $input['generate_pixels'] );
 		}
 		if ( array_key_exists( 'save_to_media', $input ) ) {
 			$next['save_to_media'] = (bool) $input['save_to_media'];
@@ -233,8 +241,10 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			'unsplash.access_key' => 'EMIS_UNSPLASH_ACCESS_KEY',
 			'openai.api_key'      => 'EMIS_OPENAI_API_KEY',
 			'openai.endpoint'     => 'EMIS_OPENAI_ENDPOINT',
-			'grok.api_key'        => 'EMIS_GROK_API_KEY',
-			'grok.endpoint'       => 'EMIS_GROK_ENDPOINT',
+			'grok.api_key'           => 'EMIS_GROK_API_KEY',
+			'grok.endpoint'          => 'EMIS_GROK_ENDPOINT',
+			'replicate.api_key'      => 'EMIS_REPLICATE_API_KEY',
+			'replicate.endpoint'     => 'EMIS_REPLICATE_ENDPOINT',
 		];
 		$pair = $service . '.' . $field;
 		if ( isset( $env_map[ $pair ] ) && defined( $env_map[ $pair ] ) ) {

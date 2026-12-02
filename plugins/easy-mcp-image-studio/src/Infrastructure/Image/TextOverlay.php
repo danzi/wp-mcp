@@ -35,8 +35,8 @@ final class TextOverlay {
 		$fake    = $bold && ( (string) $cfg['caption_font'] === 'custom' || $custom !== '' );
 		$size    = (int) $cfg['caption_size'];
 		$stroke  = (int) $cfg['caption_stroke'];
-		$lines   = self::lines( $text );
 		$origin  = self::origin( $im->getImageWidth(), $im->getImageHeight(), $cfg );
+		$lines   = self::wrap_lines( self::lines( $text ), $im->getImageWidth() - $origin[0] - 16, $size );
 		if ( method_exists( $im, 'setOption' ) ) {
 			$im->setOption( 'encoding', 'UTF-8' );
 		}
@@ -97,8 +97,8 @@ final class TextOverlay {
 		$fake    = $bold && ( (string) $cfg['caption_font'] === 'custom' || $custom !== '' );
 		$size    = (int) $cfg['caption_size'];
 		$stroke  = (int) $cfg['caption_stroke'];
-		$lines   = self::lines( self::utf8( $text ) );
 		$origin  = self::origin( imagesx( $im ), imagesy( $im ), $cfg );
+		$lines   = self::wrap_lines( self::lines( self::utf8( $text ) ), imagesx( $im ) - $origin[0] - 16, $size );
 		$missing = static function ( string $path, string $ch ) use ( $size ): bool {
 			return self::gd_missing( $path, $ch, $size );
 		};
@@ -143,6 +143,61 @@ final class TextOverlay {
 			return [ $text ];
 		}
 		return $parts;
+	}
+
+	/**
+	 * @param list<string> $lines
+	 * @return list<string>
+	 */
+	private static function wrap_lines( array $lines, int $max_px, int $size ): array {
+		$em  = max( 8, $size );
+		$max = (int) max( 12, floor( $max_px / max( 6, $em * 0.55 ) ) );
+		$out = [];
+		foreach ( $lines as $line ) {
+			$line = (string) $line;
+			if ( $line === '' ) {
+				$out[] = '';
+				continue;
+			}
+			while ( self::len( $line ) > $max ) {
+				$chunk = self::cut( $line, 0, $max );
+				$brk   = self::last_space( $chunk );
+				if ( $brk >= 8 ) {
+					$out[] = rtrim( self::cut( $line, 0, $brk ) );
+					$line  = ltrim( self::cut( $line, $brk ) );
+				} else {
+					$out[] = $chunk;
+					$line  = self::cut( $line, $max );
+				}
+			}
+			$out[] = $line;
+		}
+		return $out === [] ? [ '' ] : $out;
+	}
+
+	private static function len( string $text ): int {
+		if ( function_exists( 'mb_strlen' ) ) {
+			return (int) mb_strlen( $text, 'UTF-8' );
+		}
+		return strlen( $text );
+	}
+
+	private static function cut( string $text, int $start, ?int $length = null ): string {
+		if ( function_exists( 'mb_substr' ) ) {
+			return $length === null
+				? (string) mb_substr( $text, $start, null, 'UTF-8' )
+				: (string) mb_substr( $text, $start, $length, 'UTF-8' );
+		}
+		return $length === null ? substr( $text, $start ) : substr( $text, $start, $length );
+	}
+
+	private static function last_space( string $text ): int {
+		if ( function_exists( 'mb_strrpos' ) ) {
+			$pos = mb_strrpos( $text, ' ', 0, 'UTF-8' );
+			return $pos === false ? -1 : (int) $pos;
+		}
+		$pos = strrpos( $text, ' ' );
+		return $pos === false ? -1 : (int) $pos;
 	}
 
 	/**

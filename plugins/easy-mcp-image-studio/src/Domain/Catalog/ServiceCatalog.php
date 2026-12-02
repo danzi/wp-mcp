@@ -30,8 +30,10 @@ final class ServiceCatalog {
 			'pick_per_page'      => 12,
 			'pick_orientation'   => 'landscape',
 			'generate_provider'  => 'openai',
-			'generate_model'     => 'gpt-image-1-mini',
+			'generate_model'     => 'gpt-image-2.6-flare',
 			'generate_size'      => '1024x1024',
+			'generate_aspect'    => '1:1',
+			'generate_pixels'    => '1',
 			'save_to_media'      => true,
 			'pick_strip_meta'    => true,
 			'pick_unify'         => true,
@@ -148,8 +150,8 @@ final class ServiceCatalog {
 					[ 'key' => 'endpoint', 'label' => 'Endpoint', 'env' => 'EMIS_OPENAI_ENDPOINT', 'default' => 'https://api.openai.com/v1' ],
 				],
 				'models'      => [
-					$this->model( 'gpt-image-1-mini', 'GPT Image 1 Mini', 1, true ),
-					$this->model( 'gpt-image-1.5', 'GPT Image 1.5', 3, false ),
+					$this->model( 'gpt-image-2.6-flare', 'GPT Image 2.6 Flare', 2, true ),
+					$this->model( 'gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst', 5, false ),
 				],
 				'sizes'       => $openai_sizes,
 				'fields'      => [
@@ -180,7 +182,73 @@ final class ServiceCatalog {
 					[ 'key' => 'size', 'label' => 'Size', 'type' => 'size' ],
 				],
 			],
+			'replicate' => [
+				'slug'        => 'replicate',
+				'label'       => 'Replicate',
+				'kind'        => 'generate',
+				'geometry'    => 'aspect_pixels',
+				'endpoint'    => 'https://api.replicate.com/v1',
+				'needs_key'   => true,
+				'has_test'    => true,
+				'credentials' => [
+					[ 'key' => 'api_key', 'label' => 'Replicate API Key', 'env' => 'EMIS_REPLICATE_API_KEY' ],
+					[ 'key' => 'endpoint', 'label' => 'Replicate API Endpoint', 'env' => 'EMIS_REPLICATE_ENDPOINT', 'default' => 'https://api.replicate.com/v1' ],
+				],
+				'models'      => $this->replicate_models(),
+				'sizes'       => $this->replicate_size_cards( ReplicateModels::of( ReplicateModels::default_slug() ) ),
+				'aspects'     => ReplicateModels::aspect_options(),
+				'pixels'      => ReplicateModels::pixel_menu(),
+				'fields'      => [
+					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
+					[ 'key' => 'model', 'label' => 'Model', 'type' => 'model' ],
+					[ 'key' => 'size', 'label' => 'Size', 'type' => 'size' ],
+				],
+			],
 		];
+	}
+
+	/**
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function replicate_models(): array {
+		$out = [];
+		foreach ( ReplicateModels::all() as $model ) {
+			$out[] = [
+				'slug'                 => $model['slug'],
+				'label'                => $model['label'],
+				'price_label'          => $model['price_label'],
+				'rate_cents'           => 0,
+				'is_default'           => ! empty( $model['is_default'] ),
+				'pixels_param'         => $model['pixels_param'],
+				'aspects'              => $model['aspects'],
+				'pixels'               => $model['pixels'],
+				'price_mode'           => $model['price_mode'],
+				'price_usd_per_mp'     => $model['price_usd_per_mp'],
+				'price_usd_per_image'  => $model['price_usd_per_image'],
+				'sizes'                => $this->replicate_size_cards( $model ),
+			];
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array<string, mixed>|null $model
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function replicate_size_cards( ?array $model ): array {
+		$out = [];
+		foreach ( ReplicateModels::size_cards( $model ) as $card ) {
+			$out[] = $this->size_card(
+				(string) $card['id'],
+				(string) $card['label'],
+				(int) $card['ratio_w'],
+				(int) $card['ratio_h'],
+				(string) $card['caption'],
+				(string) $card['aspect'],
+				(string) $card['resolution']
+			);
+		}
+		return $out;
 	}
 
 	/**
@@ -218,9 +286,14 @@ final class ServiceCatalog {
 	public function resolve_model( string $provider, string $slug ): string {
 		$slug = trim( $slug );
 		$alias = [
-			'gpt-image-1'   => 'gpt-image-1-mini',
-			'gpt-image-1.0' => 'gpt-image-1-mini',
-			'dall-e-3'      => 'gpt-image-1-mini',
+			'gpt-image-1'              => 'gpt-image-2.6-flare',
+			'gpt-image-1.0'            => 'gpt-image-2.6-flare',
+			'gpt-image-1-mini'         => 'gpt-image-2.6-flare',
+			'gpt-image-1.5'            => 'gpt-image-2.6-flare',
+			'dall-e-3'                 => 'gpt-image-2.6-flare',
+			'gpt-image-2'              => 'gpt-image-2.6-flare',
+			'gpt-image-2.5-flare'      => 'gpt-image-2.6-flare',
+			'gpt-image-2.5-sunburst'   => 'gpt-image-2.6-sunburst',
 		];
 		if ( isset( $alias[ $slug ] ) ) {
 			$slug = $alias[ $slug ];
@@ -252,7 +325,13 @@ final class ServiceCatalog {
 
 	public function default_size( string $provider ): string {
 		$gen = $this->generate( $provider );
-		if ( $gen === null || empty( $gen['sizes'][0]['id'] ) ) {
+		if ( $gen === null ) {
+			return '';
+		}
+		if ( isset( $gen['geometry'] ) && $gen['geometry'] === 'aspect_pixels' ) {
+			return '1:1@1';
+		}
+		if ( empty( $gen['sizes'][0]['id'] ) ) {
 			return '';
 		}
 		return (string) $gen['sizes'][0]['id'];

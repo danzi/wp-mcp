@@ -217,9 +217,9 @@ final class CaptionConfig {
 	private static function text( $raw ): string {
 		$t = sanitize_textarea_field( (string) $raw );
 		if ( function_exists( 'mb_substr' ) ) {
-			return (string) mb_substr( $t, 0, 500 );
+			return (string) mb_substr( $t, 0, 4000 );
 		}
-		return substr( $t, 0, 500 );
+		return substr( $t, 0, 4000 );
 	}
 
 	/**
