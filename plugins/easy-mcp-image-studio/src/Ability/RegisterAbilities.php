@@ -99,7 +99,7 @@ final class RegisterAbilities {
 			'easy-mcp-image-studio/catalog',
 			[
 				'label'               => 'Image studio catalog',
-				'description'         => 'Call first. Services, models, size cards, Replicate aspect_ratio/pixels and estimated cost, pipeline settings (strip_meta, unify, crop/rotate/resize/grain/jpeg, caption text/font/size/color/stroke/position per pick|generate|library). Then: search, generate (optional strip_meta/unify/caption_*), save-to-media, upload, library, apply-library, history, delete-history. Caption keys on a call replace that channel’s Settings defaults.',
+				'description'         => 'Call first before generate. generate[].accepts is the contract: size_format, size_ids or aspect@megapixels, model_ids. Per Replicate model: models[].accepts.aspects and pixels (Schnell only 0.25 and 1). Grok has no 2:3; vertical is 3:4@1k or 9:16@1k. Then: search, generate, save-to-media, upload, library, apply-library, history, delete-history.',
 				'category'            => 'easy-mcp-image-studio',
 				'meta'                => $mcp( 'Image Studio: Catalog', true ),
 				'input_schema'        => [

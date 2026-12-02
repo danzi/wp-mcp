@@ -70,7 +70,7 @@ final class ReplicateModels {
 	}
 
 	public static function normalize_pixels( string $raw ): string {
-		$raw = trim( $raw );
+		$raw = strtolower( trim( $raw ) );
 		$map = [
 			'0.25' => '0.25',
 			'0.50' => '0.5',

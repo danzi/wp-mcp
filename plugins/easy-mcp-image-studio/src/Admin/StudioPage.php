@@ -153,8 +153,13 @@ final class StudioPage {
 						<label class="emis-block"><?php echo esc_html__( 'Prompt', 'easy-mcp-image-studio' ); ?>
 							<textarea id="emis-gen-prompt" rows="8" class="large-text"></textarea>
 						</label>
-						<p class="description" id="emis-gen-size-hint"><?php echo esc_html__( 'Size as a picture. OpenAI uses pixels. Grok uses aspect + 1k/2k. Replicate: aspect cards, megapixels separately.', 'easy-mcp-image-studio' ); ?></p>
+						<p class="description" id="emis-gen-size-hint"><?php echo esc_html__( 'Size as a picture. OpenAI uses pixels. Grok: frame, then 1k/2k. Replicate: frame, then megapixels.', 'easy-mcp-image-studio' ); ?></p>
 						<div class="emis-sizes emis-dynamic is-busy" id="emis-gen-sizes"></div>
+						<div class="emis-row emis-grok-geo is-hidden" id="emis-gen-res">
+							<label><?php echo esc_html__( 'Resolution', 'easy-mcp-image-studio' ); ?>
+								<select id="emis-gen-k"></select>
+							</label>
+						</div>
 						<div class="emis-row emis-replicate-geo is-hidden" id="emis-gen-replicate">
 							<label><?php echo esc_html__( 'Megapixels', 'easy-mcp-image-studio' ); ?>
 								<select id="emis-gen-pixels"></select>

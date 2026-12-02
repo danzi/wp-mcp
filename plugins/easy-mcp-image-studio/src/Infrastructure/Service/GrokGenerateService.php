@@ -53,9 +53,10 @@ final class GrokGenerateService implements GenerateServiceInterface {
 		$size_id = isset( $params['size'] ) && trim( (string) $params['size'] ) !== ''
 			? trim( (string) $params['size'] )
 			: $this->catalog->default_size( 'grok' );
-		$card = $this->catalog->size_of( 'grok', $size_id );
-		$aspect     = $card && $card['aspect'] !== '' ? (string) $card['aspect'] : '1:1';
-		$resolution = $card && $card['resolution'] !== '' ? (string) $card['resolution'] : '1k';
+		$geo        = $this->parse_geo( $size_id, $params );
+		$aspect     = $geo['aspect'];
+		$resolution = $geo['resolution'];
+		$size_id    = $aspect . '@' . $resolution;
 		$url        = rtrim( $endpoint, '/' ) . '/images/generations';
 		$body       = [
 			'model'        => $model,
@@ -125,5 +126,32 @@ final class GrokGenerateService implements GenerateServiceInterface {
 				'resolution' => $resolution,
 			],
 		];
+	}
+
+	/**
+	 * @param array<string, mixed> $params
+	 * @return array{aspect:string,resolution:string}
+	 */
+	private function parse_geo( string $size_id, array $params ): array {
+		if ( preg_match( '/^(\d+:\d+)@(1k|2k)$/i', $size_id, $m ) ) {
+			return [ 'aspect' => $m[1], 'resolution' => strtolower( $m[2] ) ];
+		}
+		$card = $this->catalog->size_of( 'grok', $size_id );
+		$aspect = '1:1';
+		if ( $card && $card['aspect'] !== '' ) {
+			$aspect = (string) $card['aspect'];
+		} elseif ( preg_match( '/^\d+:\d+$/', $size_id ) ) {
+			$aspect = $size_id;
+		}
+		$res = '1k';
+		if ( isset( $params['pixels'] ) && trim( (string) $params['pixels'] ) !== '' ) {
+			$raw = strtolower( trim( (string) $params['pixels'] ) );
+			if ( $raw === '2' || $raw === '2k' ) {
+				$res = '2k';
+			}
+		} elseif ( $card && $card['resolution'] !== '' ) {
+			$res = (string) $card['resolution'];
+		}
+		return [ 'aspect' => $aspect, 'resolution' => $res ];
 	}
 }

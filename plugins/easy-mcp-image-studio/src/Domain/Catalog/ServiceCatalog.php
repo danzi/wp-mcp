@@ -127,15 +127,21 @@ final class ServiceCatalog {
 			$this->size_card( '1024x1792', 'Tall 9:16', 9, 16, '1024 × 1792' ),
 		];
 		$grok_sizes = [
-			$this->size_card( '1:1@1k', 'Square 1k', 1, 1, '1:1 · 1k', '1:1', '1k' ),
-			$this->size_card( '1:1@2k', 'Square 2k', 1, 1, '1:1 · 2k', '1:1', '2k' ),
-			$this->size_card( '16:9@1k', 'Wide 1k', 16, 9, '16:9 · 1k', '16:9', '1k' ),
-			$this->size_card( '16:9@2k', 'Wide 2k', 16, 9, '16:9 · 2k', '16:9', '2k' ),
-			$this->size_card( '9:16@1k', 'Tall 1k', 9, 16, '9:16 · 1k', '9:16', '1k' ),
-			$this->size_card( '9:16@2k', 'Tall 2k', 9, 16, '9:16 · 2k', '9:16', '2k' ),
-			$this->size_card( '4:3@1k', 'Photo 1k', 4, 3, '4:3 · 1k', '4:3', '1k' ),
-			$this->size_card( '3:4@1k', 'Photo tall 1k', 3, 4, '3:4 · 1k', '3:4', '1k' ),
+			$this->size_card( '1:1', 'Square', 1, 1, '1:1', '1:1' ),
+			$this->size_card( '16:9', 'Wide', 16, 9, '16:9', '16:9' ),
+			$this->size_card( '9:16', 'Tall', 9, 16, '9:16', '9:16' ),
+			$this->size_card( '4:3', 'Photo', 4, 3, '4:3', '4:3' ),
+			$this->size_card( '3:4', 'Photo tall', 3, 4, '3:4', '3:4' ),
 		];
+		$openai_models = [
+			$this->model( 'gpt-image-2.6-flare', 'GPT Image 2.6 Flare', 2, true ),
+			$this->model( 'gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst', 5, false ),
+		];
+		$grok_models = [
+			array_merge( $this->model( 'grok-imagine-image', 'Grok Imagine Image', 2, true ), [ 'pixel_chips' => [ '1', '2' ] ] ),
+			array_merge( $this->model( 'grok-imagine-image-2.0', 'Grok Imagine Image 2.0', 2, false ), [ 'pixel_chips' => [ '1', '2' ] ] ),
+		];
+		$replicate_models = $this->replicate_models();
 
 		return [
 			'openai' => [
@@ -149,11 +155,16 @@ final class ServiceCatalog {
 					[ 'key' => 'api_key', 'label' => 'API key', 'env' => 'EMIS_OPENAI_API_KEY' ],
 					[ 'key' => 'endpoint', 'label' => 'Endpoint', 'env' => 'EMIS_OPENAI_ENDPOINT', 'default' => 'https://api.openai.com/v1' ],
 				],
-				'models'      => [
-					$this->model( 'gpt-image-2.6-flare', 'GPT Image 2.6 Flare', 2, true ),
-					$this->model( 'gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst', 5, false ),
-				],
+				'models'      => $openai_models,
 				'sizes'       => $openai_sizes,
+				'accepts'     => [
+					'size_param'   => 'size',
+					'size_format'  => 'WIDTHxHEIGHT',
+					'size_example' => '1024x1536',
+					'size_ids'     => $this->ids_of( $openai_sizes ),
+					'model_ids'    => $this->slugs_of( $openai_models ),
+					'notes'        => 'Pass sizes[].id as size. Portrait closest to 2:3 is 1024x1536.',
+				],
 				'fields'      => [
 					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
 					[ 'key' => 'model', 'label' => 'Model', 'type' => 'model' ],
@@ -171,11 +182,18 @@ final class ServiceCatalog {
 					[ 'key' => 'api_key', 'label' => 'API key', 'env' => 'EMIS_GROK_API_KEY' ],
 					[ 'key' => 'endpoint', 'label' => 'Endpoint', 'env' => 'EMIS_GROK_ENDPOINT', 'default' => 'https://api.x.ai/v1' ],
 				],
-				'models'      => [
-					$this->model( 'grok-imagine-image', 'Grok Imagine Image', 2, true ),
-					$this->model( 'grok-imagine-image-2.0', 'Grok Imagine Image 2.0', 2, false ),
-				],
+				'models'      => $grok_models,
 				'sizes'       => $grok_sizes,
+				'pixel_chips' => [ '1', '2' ],
+				'accepts'     => [
+					'size_param'   => 'size',
+					'size_format'  => 'aspect@1k|2k',
+					'size_example' => '3:4@1k',
+					'size_ids'     => [ '1:1@1k', '1:1@2k', '16:9@1k', '16:9@2k', '9:16@1k', '9:16@2k', '4:3@1k', '4:3@2k', '3:4@1k', '3:4@2k' ],
+					'pixels_k'     => [ '1k', '2k' ],
+					'model_ids'    => $this->slugs_of( $grok_models ),
+					'notes'        => 'Cards are aspect only. Pick 1k or 2k separately. Size still aspect@1k, e.g. 3:4@1k. No 2:3; closest vertical is 3:4.',
+				],
 				'fields'      => [
 					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
 					[ 'key' => 'model', 'label' => 'Model', 'type' => 'model' ],
@@ -194,10 +212,20 @@ final class ServiceCatalog {
 					[ 'key' => 'api_key', 'label' => 'Replicate API Key', 'env' => 'EMIS_REPLICATE_API_KEY' ],
 					[ 'key' => 'endpoint', 'label' => 'Replicate API Endpoint', 'env' => 'EMIS_REPLICATE_ENDPOINT', 'default' => 'https://api.replicate.com/v1' ],
 				],
-				'models'      => $this->replicate_models(),
+				'models'      => $replicate_models,
 				'sizes'       => $this->replicate_size_cards( ReplicateModels::of( ReplicateModels::default_slug() ) ),
 				'aspects'     => ReplicateModels::aspect_options(),
 				'pixels'      => ReplicateModels::pixel_menu(),
+				'accepts'     => [
+					'size_param'      => 'size',
+					'size_format'     => 'aspect@megapixels',
+					'size_example'    => '2:3@1',
+					'aspects'         => ReplicateModels::aspect_options(),
+					'pixels'          => ReplicateModels::pixel_menu(),
+					'pixels_by_model' => $this->replicate_pixels_by_model( $replicate_models ),
+					'model_ids'       => $this->slugs_of( $replicate_models ),
+					'notes'           => 'MCP size is aspect@MP, e.g. 2:3@1. Optional aspect_ratio + pixels override size. Klein: 0.25–2. Schnell: 0.25 and 1 only.',
+				],
 				'fields'      => [
 					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
 					[ 'key' => 'model', 'label' => 'Model', 'type' => 'model' ],
@@ -226,6 +254,13 @@ final class ServiceCatalog {
 				'price_usd_per_mp'     => $model['price_usd_per_mp'],
 				'price_usd_per_image'  => $model['price_usd_per_image'],
 				'sizes'                => $this->replicate_size_cards( $model ),
+				'accepts'              => [
+					'size_format'  => 'aspect@megapixels',
+					'size_example' => ReplicateModels::size_id( (string) $model['default_aspect'], (string) $model['default_pixels'] ),
+					'aspects'      => $model['aspects'],
+					'pixels'       => $model['pixels'],
+					'pixels_param' => $model['pixels_param'],
+				],
 			];
 		}
 		return $out;
@@ -331,6 +366,9 @@ final class ServiceCatalog {
 		if ( isset( $gen['geometry'] ) && $gen['geometry'] === 'aspect_pixels' ) {
 			return '1:1@1';
 		}
+		if ( isset( $gen['geometry'] ) && $gen['geometry'] === 'aspect' ) {
+			return '1:1@1k';
+		}
 		if ( empty( $gen['sizes'][0]['id'] ) ) {
 			return '';
 		}
@@ -354,6 +392,51 @@ final class ServiceCatalog {
 	/**
 	 * @return array<string, mixed>
 	 */
+	/**
+	 * @param array<int, array<string, mixed>> $models
+	 * @return array<string, string[]>
+	 */
+	private function replicate_pixels_by_model( array $models ): array {
+		$out = [];
+		foreach ( $models as $model ) {
+			if ( empty( $model['slug'] ) ) {
+				continue;
+			}
+			$out[ (string) $model['slug'] ] = isset( $model['pixels'] ) && is_array( $model['pixels'] )
+				? array_values( $model['pixels'] )
+				: ReplicateModels::pixel_menu();
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $rows
+	 * @return string[]
+	 */
+	private function ids_of( array $rows ): array {
+		$out = [];
+		foreach ( $rows as $row ) {
+			if ( isset( $row['id'] ) ) {
+				$out[] = (string) $row['id'];
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $rows
+	 * @return string[]
+	 */
+	private function slugs_of( array $rows ): array {
+		$out = [];
+		foreach ( $rows as $row ) {
+			if ( isset( $row['slug'] ) ) {
+				$out[] = (string) $row['slug'];
+			}
+		}
+		return $out;
+	}
+
 	private function size_card( string $id, string $label, int $w, int $h, string $caption, string $aspect = '', string $resolution = '' ): array {
 		return [
 			'id'         => $id,

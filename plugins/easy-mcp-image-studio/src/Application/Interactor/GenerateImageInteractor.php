@@ -67,15 +67,24 @@ final class GenerateImageInteractor {
 			$pixels = isset( $input['pixels'] ) ? trim( (string) $input['pixels'] ) : '';
 			if ( $provider === 'replicate' ) {
 				$parsed = ReplicateModels::parse_size( $size );
+				$size_has_geo = (bool) preg_match( '/^\d+:\d+@[0-9.]+$/', $size ) || in_array( $size, ReplicateModels::aspect_options(), true );
 				if ( $aspect === '' ) {
-					$aspect = isset( $cfg['generate_aspect'] ) && (string) $cfg['generate_aspect'] !== ''
-						? (string) $cfg['generate_aspect']
-						: $parsed['aspect'];
+					if ( $size_has_geo ) {
+						$aspect = $parsed['aspect'];
+					} elseif ( isset( $cfg['generate_aspect'] ) && (string) $cfg['generate_aspect'] !== '' ) {
+						$aspect = (string) $cfg['generate_aspect'];
+					} else {
+						$aspect = $parsed['aspect'];
+					}
 				}
 				if ( $pixels === '' ) {
-					$pixels = isset( $cfg['generate_pixels'] ) && (string) $cfg['generate_pixels'] !== ''
-						? (string) $cfg['generate_pixels']
-						: $parsed['pixels'];
+					if ( preg_match( '/^\d+:\d+@[0-9.]+$/', $size ) ) {
+						$pixels = $parsed['pixels'];
+					} elseif ( isset( $cfg['generate_pixels'] ) && (string) $cfg['generate_pixels'] !== '' ) {
+						$pixels = (string) $cfg['generate_pixels'];
+					} else {
+						$pixels = $parsed['pixels'];
+					}
 				}
 				$size = ReplicateModels::size_id( $aspect, $pixels );
 			}
@@ -178,6 +187,8 @@ final class GenerateImageInteractor {
 						'provider' => $provider,
 						'model'    => $model,
 						'size'     => $size,
+						'aspect_ratio' => $aspect,
+						'pixels'   => $pixels,
 						'prompt'   => $prompt,
 						'meta'     => $made['meta'],
 						'saved'    => $media !== null,

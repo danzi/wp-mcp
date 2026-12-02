@@ -233,9 +233,9 @@
     const raw = String(id || "");
     const at = raw.indexOf("@");
     if (at > 0) {
-      return { aspect: raw.slice(0, at), pixels: raw.slice(at + 1) };
+      return { aspect: raw.slice(0, at), extra: raw.slice(at + 1) };
     }
-    return { aspect: raw || "1:1", pixels: "1" };
+    return { aspect: raw || "1:1", extra: "" };
   }
 
   function currentPixels() {
@@ -244,13 +244,28 @@
       : (settings && settings.generate_pixels) || "1";
   }
 
-  function replicateSizeId() {
-    return parseSizeId(genSize).aspect + "@" + currentPixels();
+  function currentGrokK() {
+    if ($("emis-gen-k") && $("emis-gen-k").value) return $("emis-gen-k").value;
+    const extra = parseSizeId(genSize).extra;
+    if (extra === "2k" || extra === "2") return "2k";
+    return "1k";
   }
 
   function cardIsOn(card) {
     if (card.id === genSize) return true;
     return parseSizeId(genSize).aspect === (card.aspect || card.id);
+  }
+
+  function fillGrokK() {
+    const sel = $("emis-gen-k");
+    if (!sel) return;
+    const extra = parseSizeId(genSize).extra;
+    let cur = extra === "2k" || extra === "2" ? "2k" : "1k";
+    fillSelect(sel, [
+      { slug: "1k", label: "1k" },
+      { slug: "2k", label: "2k" },
+    ], "slug", "label", cur);
+    if (!sel.value) sel.value = "1k";
   }
 
   function fillReplicatePixels(provider) {
@@ -297,8 +312,12 @@
         if (provider && provider.slug === "replicate") {
           prefs.generate_aspect = card.aspect || card.id;
           prefs.generate_pixels = currentPixels();
-          prefs.generate_size = replicateSizeId();
+          prefs.generate_size = prefs.generate_aspect + "@" + prefs.generate_pixels;
           updateReplicateCost(currentGenModel(provider));
+        }
+        if (provider && provider.slug === "grok") {
+          prefs.generate_aspect = card.aspect || card.id;
+          prefs.generate_size = prefs.generate_aspect + "@" + currentGrokK();
         }
         savePrefs(prefs).catch(function () {});
       });
@@ -342,12 +361,18 @@
     const slug = $("emis-gen-provider").value;
     const provider = providerOf(slug);
     fillSelect($("emis-gen-model"), (provider && provider.models) || [], "slug", "label", settings && settings.generate_model);
-    const geo = $("emis-gen-replicate");
-    if (geo) geo.classList.toggle("is-hidden", slug !== "replicate");
+    const grokRes = $("emis-gen-res");
+    const repGeo = $("emis-gen-replicate");
+    if (grokRes) grokRes.classList.toggle("is-hidden", slug !== "grok");
+    if (repGeo) repGeo.classList.toggle("is-hidden", slug !== "replicate");
     if (slug === "replicate") {
       if (settings && settings.generate_size) genSize = settings.generate_size;
       else if (settings && settings.generate_aspect) genSize = settings.generate_aspect;
       fillReplicatePixels(provider);
+    } else if (slug === "grok") {
+      if (settings && settings.generate_size) genSize = settings.generate_size;
+      else if (settings && settings.generate_aspect) genSize = settings.generate_aspect;
+      fillGrokK();
     } else {
       genSize = settings && settings.generate_size ? settings.generate_size : "";
     }
@@ -1907,7 +1932,17 @@
         fillReplicatePixels(provider);
         renderSizes(provider);
       }
+      if (provider && provider.slug === "grok") {
+        fillGrokK();
+        renderSizes(provider);
+      }
       savePrefs({ generate_model: $("emis-gen-model").value }).catch(function () {});
+    });
+    on("emis-gen-k", "change", function () {
+      savePrefs({
+        generate_aspect: parseSizeId(genSize).aspect,
+        generate_size: parseSizeId(genSize).aspect + "@" + currentGrokK(),
+      }).catch(function () {});
     });
     on("emis-gen-pixels", "change", function () {
       const provider = providerOf($("emis-gen-provider") ? $("emis-gen-provider").value : "");
@@ -1916,7 +1951,7 @@
         savePrefs({
           generate_pixels: currentPixels(),
           generate_aspect: parseSizeId(genSize).aspect,
-          generate_size: replicateSizeId(),
+          generate_size: parseSizeId(genSize).aspect + "@" + currentPixels(),
         }).catch(function () {});
       }
     });
@@ -1969,6 +2004,9 @@
         payload.aspect_ratio = parseSizeId(genSize).aspect;
         payload.pixels = currentPixels();
         payload.size = payload.aspect_ratio + "@" + payload.pixels;
+      }
+      if (provider === "grok") {
+        payload.size = parseSizeId(genSize).aspect + "@" + currentGrokK();
       }
       request("generate", "POST", withCaptionText(payload, flags))
         .then(function (res) {
