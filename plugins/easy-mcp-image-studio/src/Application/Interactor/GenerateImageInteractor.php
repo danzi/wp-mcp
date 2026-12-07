@@ -12,6 +12,7 @@ use EasyMCP\ImageStudio\Domain\Repository\HistoryRepositoryInterface;
 use EasyMCP\ImageStudio\Domain\Pipeline\RequestFlags;
 use EasyMCP\ImageStudio\Domain\Repository\MediaRepositoryInterface;
 use EasyMCP\ImageStudio\Domain\Repository\SettingsRepositoryInterface;
+use EasyMCP\ImageStudio\Infrastructure\Image\MediaFilename;
 use EasyMCP\ImageStudio\Infrastructure\Service\GenerateServiceFactory;
 
 final class GenerateImageInteractor {
@@ -88,8 +89,32 @@ final class GenerateImageInteractor {
 				}
 				$size = ReplicateModels::size_id( $aspect, $pixels );
 			}
+
 			$save = array_key_exists( 'save_to_media', $input ) ? (bool) $input['save_to_media'] : (bool) $cfg['save_to_media'];
 			$parent = isset( $input['post_id'] ) ? (int) $input['post_id'] : 0;
+
+			// Pipeline flags: request wins; otherwise generate pipeline settings (same as Library Apply).
+			$flags = RequestFlags::from_input( $input );
+			$pipe  = ( isset( $cfg['pipelines']['generate'] ) && is_array( $cfg['pipelines']['generate'] ) )
+				? $cfg['pipelines']['generate']
+				: [];
+			if ( ! array_key_exists( 'create_new_file', $flags ) ) {
+				$flags['create_new_file'] = array_key_exists( 'create_new_file', $pipe )
+					? ! empty( $pipe['create_new_file'] )
+					: ! empty( $cfg['generate_create_new_file'] );
+			}
+			if ( ! array_key_exists( 'rename_file', $flags ) ) {
+				$flags['rename_file'] = array_key_exists( 'rename_file', $pipe )
+					? ! empty( $pipe['rename_file'] )
+					: ! empty( $cfg['generate_rename_file'] );
+			}
+
+			// create_new_file keeps the raw original → force save to media.
+			$as_new = ! empty( $flags['create_new_file'] );
+			if ( $as_new ) {
+				$save = true;
+			}
+
 			$params = [
 				'prompt'       => $prompt,
 				'model'        => $model,
@@ -98,26 +123,96 @@ final class GenerateImageInteractor {
 				'pixels'       => $pixels,
 			];
 			$made = $this->factory->get( $provider )->generate( $params );
-			$media = null;
+
+			$media          = null;
+			$original_media = null;
+			$prepared       = [
+				'caption'       => false,
+				'caption_image' => false,
+			];
+
 			if ( $save ) {
-				$prepared = $this->prepare->execute(
-					(string) $made['bytes'],
-					(string) $made['filename'],
-					(string) $made['mime'],
-					$prompt,
-					RequestFlags::from_input( $input ),
-					true,
-					'generate'
+				$this->logger->info( 'generate overlay input.', RequestFlags::debug_snapshot( $input ) );
+				$this->logger->info(
+					'generate overlay flags.',
+					[
+						'flag_keys'       => array_keys( $flags ),
+						'create_new_file' => $as_new,
+						'rename_file'     => ! empty( $flags['rename_file'] ),
+						'caption'         => $flags['caption'] ?? null,
+						'caption_items'   => isset( $flags['caption_items'] ) && is_array( $flags['caption_items'] )
+							? count( $flags['caption_items'] )
+							: null,
+						'caption_image'   => $flags['caption_image'] ?? null,
+						'image_items'     => isset( $flags['caption_image_items'] ) && is_array( $flags['caption_image_items'] )
+							? count( $flags['caption_image_items'] )
+							: null,
+					]
 				);
+
 				$alt = wp_trim_words( $prompt, 12, '' );
-				$media = $this->media->sideload_from_bytes(
-					$prepared['bytes'],
-					$prepared['filename'],
-					$prepared['mime'],
-					$alt,
-					$parent
-				);
+				$raw_bytes    = (string) $made['bytes'];
+				$raw_filename = (string) $made['filename'];
+				$raw_mime     = (string) $made['mime'];
+
+				if ( $as_new ) {
+					// 1) Persist the raw original so the source is kept in the library.
+					$orig_name = ! empty( $flags['rename_file'] )
+						? MediaFilename::from_title( $prompt !== '' ? $prompt : pathinfo( $raw_filename, PATHINFO_FILENAME ) )
+						: $this->keep_raw_filename( $raw_filename, $raw_mime );
+					$original_media = $this->media->sideload_from_bytes(
+						$raw_bytes,
+						$orig_name,
+						$raw_mime,
+						$alt,
+						$parent
+					);
+
+					// 2) Pipeline on the same raw bytes → new attachment (original untouched).
+					$prepared = $this->prepare->execute(
+						$raw_bytes,
+						$raw_filename,
+						$raw_mime,
+						$prompt,
+						$flags,
+						true,
+						'generate'
+					);
+					$fname = (string) ( $prepared['filename'] ?? $raw_filename );
+					// Always unique path so the new file never collides with the original.
+					if ( empty( $flags['rename_file'] ) ) {
+						$fname = MediaFilename::bust( $fname );
+					}
+					$media = $this->media->sideload_from_bytes(
+						$prepared['bytes'],
+						$fname,
+						$prepared['mime'],
+						$alt,
+						$parent
+					);
+					$media['created_new']     = true;
+					$media['source_media_id'] = $original_media['media_id'] ?? $original_media['attachment_id'] ?? null;
+				} else {
+					// No create_new: pipeline on raw → single processed attachment.
+					$prepared = $this->prepare->execute(
+						$raw_bytes,
+						$raw_filename,
+						$raw_mime,
+						$prompt,
+						$flags,
+						true,
+						'generate'
+					);
+					$media = $this->media->sideload_from_bytes(
+						$prepared['bytes'],
+						$prepared['filename'],
+						$prepared['mime'],
+						$alt,
+						$parent
+					);
+				}
 			}
+
 			$card = $media ? $media : [
 				'media_id'      => null,
 				'attachment_id' => null,
@@ -163,7 +258,8 @@ final class GenerateImageInteractor {
 					'size'     => $size,
 					'prompt'   => $prompt,
 					'saved'    => $media !== null,
-					'caption'  => $media ? ! empty( $prepared['caption'] ) : false,
+					'caption'       => $media ? ! empty( $prepared['caption'] ) : false,
+					'caption_image' => $media ? ! empty( $prepared['caption_image'] ) : false,
 				],
 				$card
 			);
@@ -181,31 +277,71 @@ final class GenerateImageInteractor {
 					'api'     => $api,
 				]
 			);
-			$this->logger->info( 'Generate done.', [ 'provider' => $provider, 'saved' => $save ] );
-			return ApiResponse::ok(
-				array_merge(
-					[
-						'provider' => $provider,
-						'model'    => $model,
-						'size'     => $size,
-						'aspect_ratio' => $aspect,
-						'pixels'   => $pixels,
-						'prompt'   => $prompt,
-						'meta'     => $made['meta'],
-						'saved'    => $media !== null,
-						'caption'  => $media ? ! empty( $prepared['caption'] ) : false,
-						'message'  => $media
-							? 'Image generated and saved to media. Use media_id / url on the site, do not re-upload.'
-							: 'Image generated but not saved to media.',
-					],
-					$card
-				)
+			$this->logger->info(
+				'Generate done.',
+				[
+					'provider'        => $provider,
+					'saved'           => $save,
+					'create_new_file' => $as_new,
+					'source_media_id' => $original_media['media_id'] ?? null,
+				]
 			);
+
+			$message = 'Image generated but not saved to media.';
+			if ( $media && $as_new ) {
+				$message = 'Image generated: original kept and processed copy saved as new media. Use media_id / url on the site, do not re-upload.';
+			} elseif ( $media ) {
+				$message = 'Image generated and saved to media. Use media_id / url on the site, do not re-upload.';
+			}
+
+			$extra = [
+				'provider'             => $provider,
+				'model'                => $model,
+				'size'                 => $size,
+				'aspect_ratio'         => $aspect,
+				'pixels'               => $pixels,
+				'prompt'               => $prompt,
+				'meta'                 => $made['meta'],
+				'saved'                => $media !== null,
+				'created_new'          => $as_new && $media !== null,
+				'source_media_id'      => $original_media['media_id'] ?? null,
+				'caption'              => $media ? ! empty( $prepared['caption'] ) : false,
+				'caption_image'        => $media ? ! empty( $prepared['caption_image'] ) : false,
+				'caption_texts'        => $media && isset( $prepared['caption_texts'] ) && is_array( $prepared['caption_texts'] ) ? $prepared['caption_texts'] : [],
+				'caption_image_count'  => $media && isset( $prepared['caption_image_count'] ) ? (int) $prepared['caption_image_count'] : 0,
+				'caption_source'       => $media && isset( $prepared['caption_source'] ) ? (string) $prepared['caption_source'] : 'none',
+				'caption_image_source' => $media && isset( $prepared['caption_image_source'] ) ? (string) $prepared['caption_image_source'] : 'none',
+				'message'              => $message,
+			];
+			return ApiResponse::ok( array_merge( $extra, $card ) );
 		} catch ( StudioException $e ) {
 			return ApiResponse::fail( $e->getMessage(), $e->error_code() );
 		} catch ( \Throwable $e ) {
 			$this->logger->error( $e->getMessage() );
 			return ApiResponse::fail( $e->getMessage(), 'generate_failed' );
 		}
+	}
+
+	/**
+	 * Keep provider basename; only force a sensible extension when missing.
+	 */
+	private function keep_raw_filename( string $filename, string $mime ): string {
+		$name = sanitize_file_name( $filename );
+		if ( $name === '' ) {
+			$name = 'generated';
+		}
+		$ext = strtolower( (string) pathinfo( $name, PATHINFO_EXTENSION ) );
+		if ( $ext !== '' ) {
+			return $name;
+		}
+		$map = [
+			'image/jpeg' => 'jpg',
+			'image/jpg'  => 'jpg',
+			'image/png'  => 'png',
+			'image/webp' => 'webp',
+			'image/gif'  => 'gif',
+		];
+		$add = $map[ strtolower( $mime ) ] ?? 'jpg';
+		return $name . '.' . $add;
 	}
 }

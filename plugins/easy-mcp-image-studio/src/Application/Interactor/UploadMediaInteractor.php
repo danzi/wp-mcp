@@ -54,12 +54,14 @@ final class UploadMediaInteractor {
 			if ( $title === '' ) {
 				$title = pathinfo( $filename, PATHINFO_FILENAME );
 			}
+			$this->logger->info( 'upload overlay input.', RequestFlags::debug_snapshot( $input ) );
+			$flags = RequestFlags::from_input( $input );
 			$prepared = $this->prepare->execute(
 				$bytes,
 				$filename,
 				$mime,
 				$title,
-				RequestFlags::from_input( $input ),
+				$flags,
 				true,
 				'library'
 			);

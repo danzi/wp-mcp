@@ -101,6 +101,19 @@ final class CaptionFontStore {
 		return $name;
 	}
 
+
+	/**
+	 * Read font file bytes for export.
+	 */
+	public function read_bytes( string $filename ): string {
+		$path = $this->absolute_path( $filename );
+		$bytes = file_get_contents( $path );
+		if ( $bytes === false || $bytes === '' ) {
+			throw new StudioException( 'Could not read font: ' . $filename, 'font_read_failed' );
+		}
+		return $bytes;
+	}
+
 	public function delete( string $filename ): void {
 		$name = $this->safe_name( $filename );
 		if ( $name === '' ) {

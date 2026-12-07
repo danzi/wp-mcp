@@ -27,10 +27,12 @@ final class HandleUploadFilter {
 		if ( empty( $_POST['emis_studio_pipe'] ) ) {
 			return $upload;
 		}
-		$strip   = ! empty( $_POST['emis_strip_meta'] );
-		$unify   = ! empty( $_POST['emis_unify'] );
-		$caption = ! empty( $_POST['emis_caption'] );
-		if ( ! $strip && ! $unify && ! $caption ) {
+		$strip = ! empty( $_POST['emis_strip_meta'] );
+		$unify = ! empty( $_POST['emis_unify'] );
+		$cap_lists = array_merge( self::json_list( 'captions' ), self::json_list( 'caption_images' ) );
+		$has_text = ! empty( $cap_lists['captions'] ) && is_array( $cap_lists['captions'] ) && $cap_lists['captions'] !== [];
+		$has_img  = ! empty( $cap_lists['caption_images'] ) && is_array( $cap_lists['caption_images'] ) && $cap_lists['caption_images'] !== [];
+		if ( ! $strip && ! $unify && ! $has_text && ! $has_img ) {
 			return $upload;
 		}
 		$path = isset( $upload['file'] ) ? (string) $upload['file'] : '';
@@ -51,13 +53,14 @@ final class HandleUploadFilter {
 				basename( $path ),
 				$type !== '' ? $type : 'image/jpeg',
 				pathinfo( $path, PATHINFO_FILENAME ),
-				[
-					'strip_meta'   => $strip,
-					'unify'        => $unify,
-					'rename_file'  => ! empty( $_POST['emis_rename_file'] ),
-					'caption'      => $caption,
-					'caption_text' => isset( $_POST['emis_caption_text'] ) ? wp_unslash( (string) $_POST['emis_caption_text'] ) : '',
-				],
+				array_merge(
+					[
+						'strip_meta'  => $strip,
+						'unify'       => $unify,
+						'rename_file' => ! empty( $_POST['emis_rename_file'] ),
+					],
+					$cap_lists
+				),
 				false,
 				'library'
 			);
@@ -84,5 +87,19 @@ final class HandleUploadFilter {
 		}
 		$this->logger->debug( 'Upload pipeline wrote JPEG.', [ 'file' => $name ] );
 		return $upload;
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private static function json_list( string $key ): array {
+		if ( empty( $_POST[ $key ] ) || ! is_string( $_POST[ $key ] ) ) {
+			return [];
+		}
+		$decoded = json_decode( wp_unslash( (string) $_POST[ $key ] ), true );
+		if ( ! is_array( $decoded ) ) {
+			return [];
+		}
+		return [ $key => $decoded ];
 	}
 }

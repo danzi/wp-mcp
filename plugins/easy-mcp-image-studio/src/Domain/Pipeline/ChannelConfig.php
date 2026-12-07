@@ -45,12 +45,28 @@ final class ChannelConfig {
 		$rename = $channel === 'pick' || $channel === 'generate';
 		return array_merge(
 			[
-				'strip_meta'  => true,
-				'unify'       => true,
-				'rename_file' => $rename,
+				'strip_meta'       => true,
+				'unify'            => true,
+				'rename_file'      => $rename,
+				'create_new_file'  => false,
 			],
 			CaptionConfig::defaults(),
-			self::strength_defaults()
+			ImageOverlayConfig::defaults(),
+			self::strength_defaults(),
+			self::layout_defaults()
 		);
+	}
+
+	/**
+	 * Smart Layout channel flags (Part 1). Apply engine lands in Part 3.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function layout_defaults(): array {
+		return [
+			'layout_enabled' => false,
+			'layout_preset'  => '',
+			'layout_resolve' => 'aspect_default',
+		];
 	}
 }

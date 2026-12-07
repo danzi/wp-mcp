@@ -18,6 +18,14 @@ use EasyMCP\ImageStudio\Application\Interactor\ListCaptionFontsInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadCaptionFontInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\TestConnectionInteractor;
 use EasyMCP\ImageStudio\Application\Interactor\UploadMediaInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ListLayoutPresetsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\SaveLayoutPresetInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\DeleteLayoutPresetInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ImportLayoutPresetsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ImportSettingsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ExportSettingsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ExportCaptionFontsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ImportCaptionFontsInteractor;
 
 final class RegisterRest {
 
@@ -36,6 +44,14 @@ final class RegisterRest {
 	private UploadCaptionFontInteractor $upload_font;
 	private DeleteCaptionFontInteractor $delete_font;
 	private TestConnectionInteractor $test_connection;
+	private ListLayoutPresetsInteractor $list_layouts;
+	private SaveLayoutPresetInteractor $save_layout;
+	private DeleteLayoutPresetInteractor $delete_layout;
+	private ImportLayoutPresetsInteractor $import_layouts;
+	private ImportSettingsInteractor $import_settings;
+	private ExportSettingsInteractor $export_settings;
+	private ExportCaptionFontsInteractor $export_fonts;
+	private ImportCaptionFontsInteractor $import_fonts;
 
 	public function __construct(
 		GetCatalogInteractor $catalog,
@@ -52,7 +68,15 @@ final class RegisterRest {
 		ListCaptionFontsInteractor $list_fonts,
 		UploadCaptionFontInteractor $upload_font,
 		DeleteCaptionFontInteractor $delete_font,
-		TestConnectionInteractor $test_connection
+		TestConnectionInteractor $test_connection,
+		ListLayoutPresetsInteractor $list_layouts,
+		SaveLayoutPresetInteractor $save_layout,
+		DeleteLayoutPresetInteractor $delete_layout,
+		ImportLayoutPresetsInteractor $import_layouts,
+		ImportSettingsInteractor $import_settings,
+		ExportSettingsInteractor $export_settings,
+		ExportCaptionFontsInteractor $export_fonts,
+		ImportCaptionFontsInteractor $import_fonts
 	) {
 		$this->catalog         = $catalog;
 		$this->get_settings    = $get_settings;
@@ -69,6 +93,14 @@ final class RegisterRest {
 		$this->upload_font     = $upload_font;
 		$this->delete_font      = $delete_font;
 		$this->test_connection  = $test_connection;
+		$this->list_layouts     = $list_layouts;
+		$this->save_layout      = $save_layout;
+		$this->delete_layout    = $delete_layout;
+		$this->import_layouts   = $import_layouts;
+		$this->import_settings  = $import_settings;
+		$this->export_settings  = $export_settings;
+		$this->export_fonts     = $export_fonts;
+		$this->import_fonts     = $import_fonts;
 	}
 
 	public function register(): void {
@@ -105,6 +137,32 @@ final class RegisterRest {
 					},
 					'permission_callback' => [ $this, 'can_upload' ],
 				],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/settings/export',
+			[
+				'methods'             => 'GET',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$params = $request->get_params();
+					return rest_ensure_response( $this->export_settings->execute( is_array( $params ) ? $params : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_manage' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/settings/import',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->import_settings->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_manage' ],
 			]
 		);
 
@@ -275,6 +333,81 @@ final class RegisterRest {
 				'permission_callback' => [ $this, 'can_manage' ],
 			]
 		);
+
+		register_rest_route(
+			$ns,
+			'/fonts/export',
+			[
+				'methods'             => 'GET',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$params = $request->get_params();
+					return rest_ensure_response( $this->export_fonts->execute( is_array( $params ) ? $params : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_manage' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/fonts/import',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->import_fonts->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_manage' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/layout-presets',
+			[
+				[
+					'methods'             => 'GET',
+					'callback'            => function ( \WP_REST_Request $request ) {
+						$params = $request->get_params();
+						return rest_ensure_response( $this->list_layouts->execute( is_array( $params ) ? $params : [] ) );
+					},
+					'permission_callback' => [ $this, 'can_upload' ],
+				],
+				[
+					'methods'             => 'POST',
+					'callback'            => function ( \WP_REST_Request $request ) {
+						$body = $request->get_json_params();
+						return rest_ensure_response( $this->save_layout->execute( is_array( $body ) ? $body : [] ) );
+					},
+					'permission_callback' => [ $this, 'can_manage' ],
+				],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/layout-presets/delete',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->delete_layout->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_manage' ],
+			]
+		);
+
+		register_rest_route(
+			$ns,
+			'/layout-presets/import',
+			[
+				'methods'             => 'POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					$body = $request->get_json_params();
+					return rest_ensure_response( $this->import_layouts->execute( is_array( $body ) ? $body : [] ) );
+				},
+				'permission_callback' => [ $this, 'can_manage' ],
+			]
+		);
 	}
 
 	/**
@@ -303,6 +436,15 @@ final class RegisterRest {
 		}
 		$params['bytes']    = $bytes;
 		$params['filename'] = $name;
+		foreach ( [ 'captions', 'caption_images', 'caption_items', 'caption_image_items' ] as $key ) {
+			if ( ! isset( $params[ $key ] ) || ! is_string( $params[ $key ] ) ) {
+				continue;
+			}
+			$decoded = json_decode( $params[ $key ], true );
+			if ( is_array( $decoded ) ) {
+				$params[ $key ] = $decoded;
+			}
+		}
 		return $params;
 	}
 

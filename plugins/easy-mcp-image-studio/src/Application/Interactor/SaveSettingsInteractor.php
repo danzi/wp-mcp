@@ -28,32 +28,39 @@ final class SaveSettingsInteractor {
 				throw new StudioException( 'You cannot change Image Studio settings.', 'forbidden' );
 			}
 			if ( ! current_user_can( 'manage_options' ) ) {
+				// Editors with upload_files may change pipeline flags (including create_new_file)
+				// and channel pipelines; credentials / debug stay admin-only.
 				$allow = [
-					'pick_service'         => true,
-					'pick_per_page'        => true,
-					'pick_orientation'     => true,
-					'generate_provider'    => true,
-					'generate_model'       => true,
-					'generate_size'        => true,
-					'generate_aspect'      => true,
-					'generate_pixels'      => true,
-					'save_to_media'        => true,
-					'pick_strip_meta'      => true,
-					'pick_unify'           => true,
-					'generate_strip_meta'  => true,
-					'generate_unify'       => true,
-					'library_strip_meta'   => true,
-					'library_unify'        => true,
-					'pick_rename_file'     => true,
-					'generate_rename_file' => true,
-					'library_rename_file'  => true,
-					'pick_caption'         => true,
-					'generate_caption'     => true,
-					'library_caption'      => true,
+					'pick_service'            => true,
+					'pick_per_page'           => true,
+					'pick_orientation'        => true,
+					'generate_provider'       => true,
+					'generate_model'          => true,
+					'generate_size'           => true,
+					'generate_aspect'         => true,
+					'generate_pixels'         => true,
+					'save_to_media'           => true,
+					'pick_strip_meta'         => true,
+					'pick_unify'              => true,
+					'generate_strip_meta'     => true,
+					'generate_unify'          => true,
+					'library_strip_meta'      => true,
+					'library_unify'           => true,
+					'pick_rename_file'        => true,
+					'generate_rename_file'    => true,
+					'library_rename_file'     => true,
+					'pick_create_new_file'    => true,
+					'generate_create_new_file'=> true,
+					'library_create_new_file' => true,
+					'pick_caption'            => true,
+					'generate_caption'        => true,
+					'library_caption'         => true,
+					'pipelines'               => true,
+					'history_limit'           => true,
 				];
 				$filtered = [];
 				foreach ( $input as $key => $value ) {
-					if ( isset( $allow[ $key ] ) ) {
+					if ( ! empty( $allow[ $key ] ) ) {
 						$filtered[ $key ] = $value;
 					}
 				}

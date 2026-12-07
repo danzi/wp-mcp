@@ -153,13 +153,93 @@ final class ReplicateModels {
 	}
 
 	/**
-	 * One picture card per aspect. Megapixels stay a separate control.
+	 * Approximate real WxH for aspect @ megapixels (FLUX snaps to multiples of 16).
+	 *
+	 * @return array{width:int,height:int,label:string}
+	 */
+	public static function dimensions_for( string $aspect, string $pixels ): array {
+		$aspect  = self::normalize_aspect( $aspect );
+		$mp      = (float) self::normalize_pixels( $pixels );
+		if ( $mp <= 0 ) {
+			$mp = 1.0;
+		}
+		$parts = explode( ':', $aspect, 2 );
+		$rw    = max( 1.0, (float) ( $parts[0] ?? 1 ) );
+		$rh    = max( 1.0, (float) ( $parts[1] ?? 1 ) );
+		$target = $mp * 1000000.0;
+		$multiple = 16;
+		// Prefer known square sizes for clean catalog numbers.
+		if ( abs( $rw - $rh ) < 0.001 ) {
+			$side = (int) ( round( sqrt( $target ) / $multiple ) * $multiple );
+			if ( abs( $mp - 1.0 ) < 0.01 ) {
+				$side = 1024;
+			} elseif ( abs( $mp - 0.25 ) < 0.01 ) {
+				$side = 512;
+			} elseif ( abs( $mp - 2.0 ) < 0.01 ) {
+				$side = 1408;
+			}
+			if ( $side < $multiple ) {
+				$side = $multiple;
+			}
+			return [
+				'width'  => $side,
+				'height' => $side,
+				'label'  => $side . ' × ' . $side,
+			];
+		}
+		$scale = sqrt( $target / ( $rw * $rh ) );
+		$w     = (int) ( round( $rw * $scale / $multiple ) * $multiple );
+		$h     = (int) ( round( $rh * $scale / $multiple ) * $multiple );
+		if ( $w < $multiple ) {
+			$w = $multiple;
+		}
+		if ( $h < $multiple ) {
+			$h = $multiple;
+		}
+		return [
+			'width'  => $w,
+			'height' => $h,
+			'label'  => $w . ' × ' . $h,
+		];
+	}
+
+	/**
+	 * Pixel map for every aspect × allowed megapixel of a model.
 	 *
 	 * @param array<string, mixed>|null $model
-	 * @return array<int, array{id:string,label:string,caption:string,ratio_w:int,ratio_h:int,aspect:string,resolution:string}>
+	 * @return array<string, array{width:int,height:int,label:string,megapixels:string}>
+	 */
+	public static function dimension_map( ?array $model = null ): array {
+		$aspects = isset( $model['aspects'] ) && is_array( $model['aspects'] ) ? $model['aspects'] : self::aspect_options();
+		$pixels  = isset( $model['pixels'] ) && is_array( $model['pixels'] ) ? $model['pixels'] : self::pixel_menu();
+		$out     = [];
+		foreach ( $aspects as $aspect ) {
+			$aspect = (string) $aspect;
+			foreach ( $pixels as $pix ) {
+				$pix  = self::normalize_pixels( (string) $pix );
+				$key  = self::size_id( $aspect, $pix );
+				$dim  = self::dimensions_for( $aspect, $pix );
+				$out[ $key ] = [
+					'width'      => $dim['width'],
+					'height'     => $dim['height'],
+					'label'      => $dim['label'],
+					'megapixels' => $pix,
+				];
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * One picture card per aspect. Megapixels stay a separate control.
+	 * resolution / width / height are the real pixels at the model default MP.
+	 *
+	 * @param array<string, mixed>|null $model
+	 * @return array<int, array{id:string,label:string,caption:string,ratio_w:int,ratio_h:int,aspect:string,resolution:string,width:int,height:int,pixels:string}>
 	 */
 	public static function size_cards( ?array $model = null ): array {
 		$aspects = isset( $model['aspects'] ) && is_array( $model['aspects'] ) ? $model['aspects'] : self::aspect_options();
+		$default_pixels = isset( $model['default_pixels'] ) ? self::normalize_pixels( (string) $model['default_pixels'] ) : '1';
 		$names   = [
 			'1:1'  => 'Square',
 			'16:9' => 'Wide',
@@ -182,14 +262,18 @@ final class ReplicateModels {
 				$h = 1;
 			}
 			$name = isset( $names[ $aspect ] ) ? $names[ $aspect ] : $aspect;
+			$dim  = self::dimensions_for( $aspect, $default_pixels );
 			$out[] = [
 				'id'         => $aspect,
 				'label'      => $name,
-				'caption'    => $aspect,
+				'caption'    => $aspect . ' · ' . $dim['label'] . ' @' . $default_pixels . 'MP',
 				'ratio_w'    => $w,
 				'ratio_h'    => $h,
 				'aspect'     => $aspect,
-				'resolution' => '',
+				'resolution' => $dim['label'],
+				'width'      => $dim['width'],
+				'height'     => $dim['height'],
+				'pixels'     => $default_pixels,
 			];
 		}
 		return $out;

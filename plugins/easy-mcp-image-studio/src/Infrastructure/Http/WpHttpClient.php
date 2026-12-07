@@ -46,6 +46,18 @@ final class WpHttpClient implements HttpClientInterface {
 	 * @param array<string, string> $headers
 	 */
 	public function download( string $url, array $headers = [], int $timeout = 120 ): string {
+		// Many CDNs (pngwing, pinterest, etc.) return 403 without a browser UA/Referer.
+		$defaults = [
+			'User-Agent'      => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+			'Accept'          => 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+			'Accept-Language' => 'en-US,en;q=0.9',
+		];
+		$host = (string) wp_parse_url( $url, PHP_URL_HOST );
+		$scheme = (string) wp_parse_url( $url, PHP_URL_SCHEME );
+		if ( $host !== '' && $scheme !== '' ) {
+			$defaults['Referer'] = $scheme . '://' . $host . '/';
+		}
+		$headers = array_merge( $defaults, $headers );
 		$res = wp_remote_get(
 			$url,
 			[

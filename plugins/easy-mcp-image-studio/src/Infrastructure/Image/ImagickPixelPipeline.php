@@ -41,6 +41,10 @@ final class ImagickPixelPipeline implements PixelPipelineInterface {
 			if ( ! empty( $opts['unify'] ) && ! empty( $opts['grain'] ) ) {
 				$this->luma_grain( $im, $opts );
 			}
+			// Image overlays first, then text (so caption shadow sits above logos).
+		if ( ImageOverlay::should_draw( $opts ) ) {
+				ImageOverlay::composite_imagick( $im, $opts );
+			}
 			if ( TextOverlay::should_draw( $opts ) ) {
 				TextOverlay::annotate_imagick( $im, $opts );
 			}

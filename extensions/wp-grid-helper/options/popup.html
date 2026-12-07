@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>WP Grid Helper</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body class="popup size-m">
+  <header>
+    <div class="header-row">
+      <div>
+        <h1>WP Grid Helper</h1>
+        <div class="muted">Toolbar = settings. Matching domains = panel.</div>
+      </div>
+      <div class="size-btns" id="popupSizes" title="Size"></div>
+    </div>
+  </header>
+  <div class="tabs">
+    <button type="button" class="active" data-tab="wp">WordPress</button>
+    <button type="button" data-tab="grid">Grid</button>
+    <button type="button" data-tab="panel">Panel</button>
+  </div>
+
+  <div class="tab active" id="tab-wp">
+    <label>WordPress site URL
+      <input type="text" id="wpBase" placeholder="https://example.com  (home URL, not /wp-admin)" />
+    </label>
+    <label>WordPress login (username, not the key)
+      <input type="text" id="wpUser" autocomplete="username" placeholder="admin" />
+    </label>
+    <label>Application Password
+      <input type="password" id="wpAppPassword" autocomplete="off" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" />
+    </label>
+    <p class="muted">Needs Easy MCP Post Extra Fields (tables / list-posts / fields REST).</p>
+    <label>Data refresh (seconds)
+      <input type="number" id="panelRefreshSec" min="0" max="300" step="1" />
+    </label>
+    <p class="muted">0 = off. Quiet refresh keeps selection and scroll.</p>
+    <label>Show panel on domains (one regexp per line)
+      <textarea id="domainRegexps" rows="4" placeholder="example\.com&#10;staging\.mysite\.org&#10;localhost"></textarea>
+    </label>
+    <p class="muted">Empty = show on every site. Matched against hostname or full URL.</p>
+    <p id="status" class="muted"></p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="primary" id="save">Save</button>
+      <button type="button" class="secondary" id="test">Test connection</button>
+    </div>
+  </div>
+
+  <div class="tab" id="tab-grid">
+    <p class="muted" style="font-weight:600">Anchor (last matching row)</p>
+    <label>Field name
+      <input type="text" id="gridAnchorField" placeholder="done" />
+    </label>
+    <label>Operator
+      <select id="gridAnchorOp">
+        <option value="eq">equals</option>
+        <option value="neq">not equals</option>
+        <option value="contains">contains</option>
+        <option value="empty">is empty</option>
+        <option value="notempty">is not empty</option>
+      </select>
+    </label>
+    <label>Value
+      <input type="text" id="gridAnchorValue" placeholder="1" />
+    </label>
+    <div style="display:flex;gap:8px">
+      <label style="flex:1">Rows before (N)
+        <input type="number" id="gridWindowBefore" min="0" max="100" step="1" />
+      </label>
+      <label style="flex:1">Rows after (N)
+        <input type="number" id="gridWindowAfter" min="0" max="100" step="1" />
+      </label>
+    </div>
+    <p class="muted">Window = last row matching the condition ± N.</p>
+
+    <p class="muted" style="font-weight:600;margin-top:12px">Карточка в списке</p>
+    <label>Поле картинки (thumbnail)
+      <input type="text" id="gridThumbField" placeholder="pin_image_url" />
+    </label>
+    <label>Поле заголовка (title)
+      <input type="text" id="gridTitleField" placeholder="title" />
+    </label>
+    <label>Поле описания (description)
+      <input type="text" id="gridDescriptionField" placeholder="description" />
+    </label>
+
+    <p class="muted" style="font-weight:600;margin-top:12px">Поиск и поля</p>
+    <label>Колонки для поиска (массив, через запятую / с новой строки)
+      <textarea id="gridSearchColumns" rows="2" placeholder="title, description"></textarea>
+    </label>
+    <label>Поля по порядку (список и detail)
+      <textarea id="gridDisplayFields" rows="3" placeholder="id, title, description, done, pin_image_url"></textarea>
+    </label>
+    <label>Редактируемые поля в detail (через запятую)
+      <input type="text" id="gridEditableFields" placeholder="done" />
+    </label>
+    <label>List order
+      <select id="gridListOrder">
+        <option value="date_desc">Date ↓</option>
+        <option value="date_asc">Date ↑</option>
+        <option value="id_desc">ID ↓</option>
+        <option value="id_asc">ID ↑</option>
+      </select>
+    </label>
+    <label>Fetch per page
+      <input type="number" id="gridListPerPage" min="10" max="200" step="10" />
+    </label>
+  </div>
+
+  <div class="tab" id="tab-panel">
+    <p class="muted" style="font-weight:600">Dock icon mode</p>
+    <label class="row"><input type="radio" name="fabMode" value="fixed" /> Fixed (icon always on)</label>
+    <label class="row"><input type="radio" name="fabMode" value="edge" /> At edge</label>
+    <label class="row"><input type="radio" name="fabMode" value="hidden" /> Hide dock icon</label>
+    <label id="fabEdgeWrap">Edge side
+      <select id="panelFabEdge">
+        <option value="right">Right</option>
+        <option value="left">Left</option>
+        <option value="both">Both</option>
+      </select>
+    </label>
+    <label>Dock icon look
+      <select id="panelFabLook">
+        <option value="bookmark">Bookmark (tab)</option>
+        <option value="label">Label</option>
+        <option value="label2">Label 2</option>
+      </select>
+    </label>
+    <label class="row"><input type="checkbox" id="panelPosSetup" /> Configure position (up/down only)</label>
+    <label>Edge hide delay (ms)
+      <input type="number" id="panelEdgeHideDelayMs" min="0" max="30000" step="100" />
+    </label>
+    <label>Modal hide delay (ms)
+      <input type="number" id="panelModalHideDelayMs" min="0" max="120000" step="100" />
+    </label>
+    <label class="row"><input type="checkbox" id="panelOpenOnHover" /> Open modal on hover</label>
+    <label>Vertical position (%)
+      <input type="number" id="panelTopPct" min="5" max="95" step="1" />
+    </label>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

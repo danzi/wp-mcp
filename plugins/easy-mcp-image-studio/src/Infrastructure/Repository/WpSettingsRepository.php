@@ -6,6 +6,7 @@ namespace EasyMCP\ImageStudio\Infrastructure\Repository;
 use EasyMCP\ImageStudio\Domain\Catalog\ServiceCatalog;
 use EasyMCP\ImageStudio\Domain\Pipeline\CaptionConfig;
 use EasyMCP\ImageStudio\Domain\Pipeline\ChannelConfig;
+use EasyMCP\ImageStudio\Domain\Pipeline\ImageOverlayConfig;
 use EasyMCP\ImageStudio\Domain\Repository\SettingsRepositoryInterface;
 
 final class WpSettingsRepository implements SettingsRepositoryInterface {
@@ -25,6 +26,11 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 		}
 		$defaults = $this->catalog->defaults();
 		$creds    = isset( $stored['credentials'] ) && is_array( $stored['credentials'] ) ? $stored['credentials'] : [];
+		$pipes    = [
+			'pick'     => $this->pipeline_block( $stored, 'pick', $defaults ),
+			'generate' => $this->pipeline_block( $stored, 'generate', $defaults ),
+			'library'  => $this->pipeline_block( $stored, 'library', $defaults ),
+		];
 		return [
 			'debug'               => $this->debug_enabled(),
 			'pick_service'        => $this->slug( isset( $stored['pick_service'] ) ? (string) $stored['pick_service'] : $defaults['pick_service'], 'pick' ),
@@ -42,11 +48,16 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			'generate_unify'      => $this->flag( $stored, 'generate_unify', $this->flag( $stored, 'unify', (bool) $defaults['generate_unify'] ) ),
 			'library_strip_meta'  => $this->flag( $stored, 'library_strip_meta', $this->flag( $stored, 'strip_meta', (bool) $defaults['library_strip_meta'] ) ),
 			'library_unify'       => $this->flag( $stored, 'library_unify', $this->flag( $stored, 'unify', (bool) $defaults['library_unify'] ) ),
-			'pipelines'           => [
-				'pick'     => $this->pipeline_block( $stored, 'pick', $defaults ),
-				'generate' => $this->pipeline_block( $stored, 'generate', $defaults ),
-				'library'  => $this->pipeline_block( $stored, 'library', $defaults ),
-			],
+			'pipelines'           => $pipes,
+			'pick_rename_file'        => ! empty( $pipes['pick']['rename_file'] ),
+			'generate_rename_file'    => ! empty( $pipes['generate']['rename_file'] ),
+			'library_rename_file'     => ! empty( $pipes['library']['rename_file'] ),
+			'pick_create_new_file'    => ! empty( $pipes['pick']['create_new_file'] ),
+			'generate_create_new_file'=> ! empty( $pipes['generate']['create_new_file'] ),
+			'library_create_new_file' => ! empty( $pipes['library']['create_new_file'] ),
+			'pick_caption'            => ! empty( $pipes['pick']['caption'] ),
+			'generate_caption'        => ! empty( $pipes['generate']['caption'] ),
+			'library_caption'         => ! empty( $pipes['library']['caption'] ),
 			'strip_meta'          => $this->flag( $stored, 'strip_meta', (bool) $defaults['strip_meta'] ),
 			'unify'               => $this->flag( $stored, 'unify', (bool) $defaults['unify'] ),
 			'unify_crop'          => $this->flag( $stored, 'unify_crop', (bool) $defaults['unify_crop'] ),
@@ -82,7 +93,44 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 		foreach ( $this->catalog->generate_providers() as $svc ) {
 			$view['credentials'][ $svc['slug'] ] = $this->mask_creds( $svc['slug'], $svc['credentials'] );
 		}
+		$view['engines'] = $this->engine_status();
 		return $view;
+	}
+
+	/**
+	 * Runtime image engines available on this server.
+	 *
+	 * @return array{imagick:bool,gd:bool,active:string,notes:list<string>}
+	 */
+	private function engine_status(): array {
+		$imagick = class_exists( '\Imagick' );
+		$gd      = function_exists( 'imagecreatefromstring' ) && function_exists( 'imagejpeg' );
+		$active  = 'none';
+		if ( $imagick ) {
+			$active = 'imagick';
+		} elseif ( $gd ) {
+			$active = 'gd';
+		}
+		$notes = [];
+		if ( $imagick ) {
+			$notes[] = 'Imagick is available and preferred: better quality, native drop-shadow, rotation, and blur for overlays.';
+		} else {
+			$notes[] = 'Imagick is NOT installed. Install the PHP Imagick extension (php-imagick) for best overlay quality and shadows.';
+		}
+		if ( $gd ) {
+			$notes[] = 'GD is available as fallback (strip/unify/overlays work; shadow is approximate).';
+		} else {
+			$notes[] = 'GD is NOT installed. Install php-gd if Imagick is unavailable.';
+		}
+		if ( $active === 'none' ) {
+			$notes[] = 'No image engine: strip/unify/overlays cannot run. Install php-imagick or php-gd.';
+		}
+		return [
+			'imagick' => $imagick,
+			'gd'      => $gd,
+			'active'  => $active,
+			'notes'   => $notes,
+		];
 	}
 
 	public function save( array $input ): void {
@@ -125,6 +173,9 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			'pick_rename_file',
 			'generate_rename_file',
 			'library_rename_file',
+			'pick_create_new_file',
+			'generate_create_new_file',
+			'library_create_new_file',
 			'pick_caption',
 			'generate_caption',
 			'library_caption',
@@ -168,7 +219,8 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 				$next[ $key ] = $this->int_in( (int) $input[ $key ], $bounds[0], $bounds[1] );
 			}
 		}
-		if ( isset( $input['pipelines'] ) && is_array( $input['pipelines'] ) ) {
+		$pipelines_in_request = isset( $input['pipelines'] ) && is_array( $input['pipelines'] );
+		if ( $pipelines_in_request ) {
 			foreach ( ChannelConfig::channels() as $channel ) {
 				if ( ! isset( $input['pipelines'][ $channel ] ) || ! is_array( $input['pipelines'][ $channel ] ) ) {
 					continue;
@@ -183,25 +235,39 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			$strip_key   = $channel . '_strip_meta';
 			$unify_key   = $channel . '_unify';
 			$rename_key  = $channel . '_rename_file';
+			$create_key  = $channel . '_create_new_file';
 			$caption_key = $channel . '_caption';
 			if ( ! isset( $next['pipelines'][ $channel ] ) || ! is_array( $next['pipelines'][ $channel ] ) ) {
 				$next['pipelines'][ $channel ] = ChannelConfig::channel_defaults( $channel );
 			}
-			if ( array_key_exists( $strip_key, $next ) ) {
-				$next['pipelines'][ $channel ]['strip_meta'] = (bool) $next[ $strip_key ];
+			// When full pipelines[] is in the request, it is the source of truth.
+			// Do NOT push stale top-level pick_caption / generate_caption (etc.) back
+			// into the pipeline — that re-enabled Text overlays after Save.
+			$channel_pipe_in = $pipelines_in_request
+				&& isset( $input['pipelines'][ $channel ] )
+				&& is_array( $input['pipelines'][ $channel ] );
+			if ( ! $channel_pipe_in ) {
+				if ( array_key_exists( $strip_key, $next ) ) {
+					$next['pipelines'][ $channel ]['strip_meta'] = (bool) $next[ $strip_key ];
+				}
+				if ( array_key_exists( $unify_key, $next ) ) {
+					$next['pipelines'][ $channel ]['unify'] = (bool) $next[ $unify_key ];
+				}
+				if ( array_key_exists( $rename_key, $next ) ) {
+					$next['pipelines'][ $channel ]['rename_file'] = (bool) $next[ $rename_key ];
+				}
+				if ( array_key_exists( $create_key, $next ) ) {
+					$next['pipelines'][ $channel ]['create_new_file'] = (bool) $next[ $create_key ];
+				}
+				if ( array_key_exists( $caption_key, $next ) ) {
+					$next['pipelines'][ $channel ]['caption'] = (bool) $next[ $caption_key ];
+				}
 			}
-			if ( array_key_exists( $unify_key, $next ) ) {
-				$next['pipelines'][ $channel ]['unify'] = (bool) $next[ $unify_key ];
-			}
-			if ( array_key_exists( $rename_key, $next ) ) {
-				$next['pipelines'][ $channel ]['rename_file'] = (bool) $next[ $rename_key ];
-			}
-			if ( array_key_exists( $caption_key, $next ) ) {
-				$next['pipelines'][ $channel ]['caption'] = (bool) $next[ $caption_key ];
-			}
+			// Always mirror pipeline → flat legacy keys for older UI/prefs readers.
 			$next[ $strip_key ]   = ! empty( $next['pipelines'][ $channel ]['strip_meta'] );
 			$next[ $unify_key ]   = ! empty( $next['pipelines'][ $channel ]['unify'] );
 			$next[ $rename_key ]  = ! empty( $next['pipelines'][ $channel ]['rename_file'] );
+			$next[ $create_key ]  = ! empty( $next['pipelines'][ $channel ]['create_new_file'] );
 			$next[ $caption_key ] = ! empty( $next['pipelines'][ $channel ]['caption'] );
 		}
 		if ( array_key_exists( 'debug', $input ) ) {
@@ -313,10 +379,11 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 				$legacy[ $key ] = $fallback;
 			}
 		}
-		$legacy['strip_meta']  = $this->flag( $stored, $channel . '_strip_meta', $this->flag( $stored, 'strip_meta', (bool) $base['strip_meta'] ) );
-		$legacy['unify']       = $this->flag( $stored, $channel . '_unify', $this->flag( $stored, 'unify', (bool) $base['unify'] ) );
-		$legacy['rename_file'] = $this->flag( $stored, $channel . '_rename_file', (bool) $base['rename_file'] );
-		$legacy['caption']     = $this->flag( $stored, $channel . '_caption', (bool) $base['caption'] );
+		$legacy['strip_meta']      = $this->flag( $stored, $channel . '_strip_meta', $this->flag( $stored, 'strip_meta', (bool) $base['strip_meta'] ) );
+		$legacy['unify']           = $this->flag( $stored, $channel . '_unify', $this->flag( $stored, 'unify', (bool) $base['unify'] ) );
+		$legacy['rename_file']     = $this->flag( $stored, $channel . '_rename_file', (bool) $base['rename_file'] );
+		$legacy['create_new_file'] = $this->flag( $stored, $channel . '_create_new_file', (bool) $base['create_new_file'] );
+		$legacy['caption']         = $this->flag( $stored, $channel . '_caption', (bool) $base['caption'] );
 		$block = [];
 		if ( isset( $stored['pipelines'][ $channel ] ) && is_array( $stored['pipelines'][ $channel ] ) ) {
 			$block = $stored['pipelines'][ $channel ];
@@ -331,12 +398,23 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 	 */
 	private function sanitize_pipeline_block( array $input, array $current ): array {
 		$out = $current;
-		foreach ( [ 'strip_meta', 'unify', 'rename_file', 'unify_crop', 'unify_rotate', 'unify_resize', 'unify_color', 'unify_grain', 'unify_highlights' ] as $flag ) {
+		foreach ( [ 'strip_meta', 'unify', 'rename_file', 'create_new_file', 'unify_crop', 'unify_rotate', 'unify_resize', 'unify_color', 'unify_grain', 'unify_highlights' ] as $flag ) {
 			if ( array_key_exists( $flag, $input ) ) {
 				$out[ $flag ] = (bool) $input[ $flag ];
 			}
 		}
+		if ( array_key_exists( 'layout_enabled', $input ) ) {
+			$out['layout_enabled'] = (bool) $input['layout_enabled'];
+		}
+		if ( array_key_exists( 'layout_preset', $input ) ) {
+			$out['layout_preset'] = sanitize_key( (string) $input['layout_preset'] );
+		}
+		if ( array_key_exists( 'layout_resolve', $input ) ) {
+			$mode = sanitize_key( (string) $input['layout_resolve'] );
+			$out['layout_resolve'] = in_array( $mode, [ 'aspect_default', 'first' ], true ) ? $mode : 'aspect_default';
+		}
 		$out = CaptionConfig::sanitize( $input, $out );
+		$out = ImageOverlayConfig::sanitize( $input, $out );
 		$floats = [
 			'crop_min'   => [ 0.5, 20.0 ],
 			'crop_max'   => [ 0.5, 20.0 ],

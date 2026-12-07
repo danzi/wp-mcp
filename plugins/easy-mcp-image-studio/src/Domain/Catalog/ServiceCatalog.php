@@ -120,19 +120,36 @@ final class ServiceCatalog {
 	 */
 	public function generate_providers(): array {
 		$openai_sizes = [
-			$this->size_card( '1024x1024', 'Square', 1, 1, '1024 × 1024' ),
-			$this->size_card( '1536x1024', 'Landscape', 3, 2, '1536 × 1024' ),
-			$this->size_card( '1024x1536', 'Portrait', 2, 3, '1024 × 1536' ),
-			$this->size_card( '1792x1024', 'Wide 16:9', 16, 9, '1792 × 1024' ),
-			$this->size_card( '1024x1792', 'Tall 9:16', 9, 16, '1024 × 1792' ),
+			$this->size_card( '1024x1024', 'Square', 1, 1, '1024 × 1024', '1:1', '1024 × 1024', 1024, 1024 ),
+			$this->size_card( '1536x1024', 'Landscape', 3, 2, '1536 × 1024', '3:2', '1536 × 1024', 1536, 1024 ),
+			$this->size_card( '1024x1536', 'Portrait', 2, 3, '1024 × 1536', '2:3', '1024 × 1536', 1024, 1536 ),
+			$this->size_card( '1792x1024', 'Wide 16:9', 16, 9, '1792 × 1024', '16:9', '1792 × 1024', 1792, 1024 ),
+			$this->size_card( '1024x1792', 'Tall 9:16', 9, 16, '1024 × 1792', '9:16', '1024 × 1792', 1024, 1792 ),
 		];
-		$grok_sizes = [
-			$this->size_card( '1:1', 'Square', 1, 1, '1:1', '1:1' ),
-			$this->size_card( '16:9', 'Wide', 16, 9, '16:9', '16:9' ),
-			$this->size_card( '9:16', 'Tall', 9, 16, '9:16', '9:16' ),
-			$this->size_card( '4:3', 'Photo', 4, 3, '4:3', '4:3' ),
-			$this->size_card( '3:4', 'Photo tall', 3, 4, '3:4', '3:4' ),
-		];
+		$grok_sizes = [];
+		foreach (
+			[
+				[ '1:1', 'Square', 1, 1 ],
+				[ '16:9', 'Wide', 16, 9 ],
+				[ '9:16', 'Tall', 9, 16 ],
+				[ '4:3', 'Photo', 4, 3 ],
+				[ '3:4', 'Photo tall', 3, 4 ],
+			] as $row
+		) {
+			$dim1k = $this->grok_dimensions( $row[0], '1k' );
+			$dim2k = $this->grok_dimensions( $row[0], '2k' );
+			$grok_sizes[] = $this->size_card(
+				$row[0],
+				$row[1],
+				$row[2],
+				$row[3],
+				$row[0] . ' · 1k ' . $dim1k['label'] . ' / 2k ' . $dim2k['label'],
+				$row[0],
+				$dim1k['label'],
+				$dim1k['width'],
+				$dim1k['height']
+			);
+		}
 		$openai_models = [
 			$this->model( 'gpt-image-2.6-flare', 'GPT Image 2.6 Flare', 2, true ),
 			$this->model( 'gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst', 5, false ),
@@ -163,7 +180,8 @@ final class ServiceCatalog {
 					'size_example' => '1024x1536',
 					'size_ids'     => $this->ids_of( $openai_sizes ),
 					'model_ids'    => $this->slugs_of( $openai_models ),
-					'notes'        => 'Pass sizes[].id as size. Portrait closest to 2:3 is 1024x1536.',
+					'dimensions'   => $this->openai_dimension_map( $openai_sizes ),
+					'notes'        => 'Pass sizes[].id as size. Portrait closest to 2:3 is 1024x1536. sizes[].width/height and accepts.dimensions are exact pixels.',
 				],
 				'fields'      => [
 					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
@@ -192,7 +210,8 @@ final class ServiceCatalog {
 					'size_ids'     => [ '1:1@1k', '1:1@2k', '16:9@1k', '16:9@2k', '9:16@1k', '9:16@2k', '4:3@1k', '4:3@2k', '3:4@1k', '3:4@2k' ],
 					'pixels_k'     => [ '1k', '2k' ],
 					'model_ids'    => $this->slugs_of( $grok_models ),
-					'notes'        => 'Cards are aspect only. Pick 1k or 2k separately. Size still aspect@1k, e.g. 3:4@1k. No 2:3; closest vertical is 3:4.',
+					'dimensions'   => $this->grok_dimension_map(),
+					'notes'        => 'Cards are aspect only. Pick 1k or 2k separately. Size still aspect@1k, e.g. 3:4@1k. No 2:3; closest vertical is 3:4. dimensions maps each size_id to real width×height (1k long≈1024, 2k long≈2048).',
 				],
 				'fields'      => [
 					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
@@ -223,8 +242,9 @@ final class ServiceCatalog {
 					'aspects'         => ReplicateModels::aspect_options(),
 					'pixels'          => ReplicateModels::pixel_menu(),
 					'pixels_by_model' => $this->replicate_pixels_by_model( $replicate_models ),
+					'dimensions_by_model' => $this->replicate_dimensions_by_model( $replicate_models ),
 					'model_ids'       => $this->slugs_of( $replicate_models ),
-					'notes'           => 'MCP size is aspect@MP, e.g. 2:3@1. Optional aspect_ratio + pixels override size. Klein: 0.25–2. Schnell: 0.25 and 1 only.',
+					'notes'           => 'MCP size is aspect@MP, e.g. 2:3@1. Optional aspect_ratio + pixels override size. Klein: 0.25–2. Schnell: 0.25 and 1 only. dimensions_by_model maps aspect@MP → real width×height (approx, ×16 grid).',
 				],
 				'fields'      => [
 					[ 'key' => 'prompt', 'label' => 'Prompt', 'type' => 'textarea', 'required' => true ],
@@ -241,6 +261,7 @@ final class ServiceCatalog {
 	private function replicate_models(): array {
 		$out = [];
 		foreach ( ReplicateModels::all() as $model ) {
+			$dim_map = ReplicateModels::dimension_map( $model );
 			$out[] = [
 				'slug'                 => $model['slug'],
 				'label'                => $model['label'],
@@ -254,12 +275,14 @@ final class ServiceCatalog {
 				'price_usd_per_mp'     => $model['price_usd_per_mp'],
 				'price_usd_per_image'  => $model['price_usd_per_image'],
 				'sizes'                => $this->replicate_size_cards( $model ),
+				'dimensions'           => $dim_map,
 				'accepts'              => [
 					'size_format'  => 'aspect@megapixels',
 					'size_example' => ReplicateModels::size_id( (string) $model['default_aspect'], (string) $model['default_pixels'] ),
 					'aspects'      => $model['aspects'],
 					'pixels'       => $model['pixels'],
 					'pixels_param' => $model['pixels_param'],
+					'dimensions'   => $dim_map,
 				],
 			];
 		}
@@ -280,8 +303,72 @@ final class ServiceCatalog {
 				(int) $card['ratio_h'],
 				(string) $card['caption'],
 				(string) $card['aspect'],
-				(string) $card['resolution']
+				(string) $card['resolution'],
+				isset( $card['width'] ) ? (int) $card['width'] : null,
+				isset( $card['height'] ) ? (int) $card['height'] : null
 			);
+		}
+		return $out;
+	}
+
+	/**
+	 * @return array<string, array{width:int,height:int,label:string,tier:string}>
+	 */
+	private function grok_dimension_map(): array {
+		$aspects = [ '1:1', '16:9', '9:16', '4:3', '3:4' ];
+		$out     = [];
+		foreach ( $aspects as $aspect ) {
+			foreach ( [ '1k', '2k' ] as $tier ) {
+				$dim = $this->grok_dimensions( $aspect, $tier );
+				$key = $aspect . '@' . $tier;
+				$out[ $key ] = [
+					'width'  => $dim['width'],
+					'height' => $dim['height'],
+					'label'  => $dim['label'],
+					'tier'   => $tier,
+				];
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $sizes
+	 * @return array<string, array{width:int,height:int,label:string}>
+	 */
+	private function openai_dimension_map( array $sizes ): array {
+		$out = [];
+		foreach ( $sizes as $card ) {
+			if ( empty( $card['id'] ) ) {
+				continue;
+			}
+			$w = isset( $card['width'] ) ? (int) $card['width'] : 0;
+			$h = isset( $card['height'] ) ? (int) $card['height'] : 0;
+			if ( $w < 1 || $h < 1 ) {
+				continue;
+			}
+			$out[ (string) $card['id'] ] = [
+				'width'  => $w,
+				'height' => $h,
+				'label'  => $w . ' × ' . $h,
+			];
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $models
+	 * @return array<string, array<string, array{width:int,height:int,label:string,megapixels:string}>>
+	 */
+	private function replicate_dimensions_by_model( array $models ): array {
+		$out = [];
+		foreach ( $models as $model ) {
+			if ( empty( $model['slug'] ) ) {
+				continue;
+			}
+			$slug = (string) $model['slug'];
+			$meta = ReplicateModels::of( $slug );
+			$out[ $slug ] = ReplicateModels::dimension_map( $meta !== null ? $meta : $model );
 		}
 		return $out;
 	}
@@ -437,15 +524,76 @@ final class ServiceCatalog {
 		return $out;
 	}
 
-	private function size_card( string $id, string $label, int $w, int $h, string $caption, string $aspect = '', string $resolution = '' ): array {
+	/**
+	 * @return array{id:string,label:string,caption:string,ratio_w:int,ratio_h:int,aspect:string,resolution:string,width:?int,height:?int}
+	 */
+	private function size_card( string $id, string $label, int $w, int $h, string $caption, string $aspect = '', string $resolution = '', ?int $width = null, ?int $height = null ): array {
+		$aspect_s = $aspect !== '' ? $aspect : ( $w . ':' . $h );
+		// Derive numeric pixels from caption/id when not passed (OpenAI WIDTHxHEIGHT).
+		if ( $width === null || $height === null ) {
+			$parsed = $this->parse_pixel_pair( $resolution !== '' ? $resolution : $caption );
+			if ( $parsed === null ) {
+				$parsed = $this->parse_pixel_pair( $id );
+			}
+			if ( $parsed !== null ) {
+				$width  = $parsed['width'];
+				$height = $parsed['height'];
+				if ( $resolution === '' ) {
+					$resolution = $parsed['width'] . ' × ' . $parsed['height'];
+				}
+			}
+		}
 		return [
 			'id'         => $id,
 			'label'      => $label,
 			'caption'    => $caption,
 			'ratio_w'    => $w,
 			'ratio_h'    => $h,
-			'aspect'     => $aspect !== '' ? $aspect : ( $w . ':' . $h ),
+			'aspect'     => $aspect_s,
 			'resolution' => $resolution,
+			'width'      => $width,
+			'height'     => $height,
 		];
+	}
+
+	/**
+	 * Grok 1k ≈ long side 1024, 2k ≈ long side 2048 (API uses semantic tiers; square is exact).
+	 *
+	 * @return array{width:int,height:int,label:string}
+	 */
+	private function grok_dimensions( string $aspect, string $tier ): array {
+		$tier  = strtolower( trim( $tier ) );
+		$long  = ( $tier === '2k' ) ? 2048 : 1024;
+		$parts = explode( ':', $aspect, 2 );
+		$rw    = max( 1.0, (float) ( $parts[0] ?? 1 ) );
+		$rh    = max( 1.0, (float) ( $parts[1] ?? 1 ) );
+		if ( $rw >= $rh ) {
+			$w = $long;
+			$h = (int) round( $long * $rh / $rw );
+		} else {
+			$h = $long;
+			$w = (int) round( $long * $rw / $rh );
+		}
+		$w = max( 2, $w - ( $w % 2 ) );
+		$h = max( 2, $h - ( $h % 2 ) );
+		return [
+			'width'  => $w,
+			'height' => $h,
+			'label'  => $w . ' × ' . $h,
+		];
+	}
+
+	/**
+	 * @return array{width:int,height:int}|null
+	 */
+	private function parse_pixel_pair( string $raw ): ?array {
+		$raw = trim( $raw );
+		if ( preg_match( '/^(\d+)\s*[x×]\s*(\d+)$/ui', $raw, $m ) ) {
+			return [
+				'width'  => (int) $m[1],
+				'height' => (int) $m[2],
+			];
+		}
+		return null;
 	}
 }

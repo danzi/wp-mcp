@@ -54,12 +54,28 @@ final class SaveMediaInteractor {
 			$bytes = $this->http->download( $url );
 			$ft    = wp_check_filetype( $base );
 			$mime  = is_array( $ft ) && ! empty( $ft['type'] ) ? (string) $ft['type'] : 'image/jpeg';
+			$this->logger->info( 'save-to-media overlay input.', RequestFlags::debug_snapshot( $input ) );
+			$flags = RequestFlags::from_input( $input );
+			$this->logger->info(
+				'save-to-media overlay flags.',
+				[
+					'flag_keys'      => array_keys( $flags ),
+					'caption'        => $flags['caption'] ?? null,
+					'caption_items'  => isset( $flags['caption_items'] ) && is_array( $flags['caption_items'] )
+						? count( $flags['caption_items'] )
+						: null,
+					'caption_image'  => $flags['caption_image'] ?? null,
+					'image_items'    => isset( $flags['caption_image_items'] ) && is_array( $flags['caption_image_items'] )
+						? count( $flags['caption_image_items'] )
+						: null,
+				]
+			);
 			$prepared = $this->prepare->execute(
 				$bytes,
 				$base,
 				$mime,
 				$title !== '' ? $title : $base,
-				RequestFlags::from_input( $input ),
+				$flags,
 				true,
 				'pick'
 			);
@@ -71,21 +87,26 @@ final class SaveMediaInteractor {
 				$parent
 			);
 			$source = isset( $input['source'] ) ? sanitize_key( (string) $input['source'] ) : 'url';
-			$this->history->remember(
-				'save',
-				$source,
-				[ 'url' => $url, 'title' => $title ],
-				$saved
-			);
+			$hist_params = [
+				'url'           => $url,
+				'title'         => $title,
+				'strip_meta'    => ! empty( $prepared['strip_meta'] ),
+				'unify'         => ! empty( $prepared['unify'] ),
+				'caption'       => ! empty( $prepared['caption'] ),
+				'caption_image' => ! empty( $prepared['caption_image'] ),
+			];
+			$this->history->remember( 'save', $source, $hist_params, $saved );
 			$this->history->push(
 				[
 					'kind'    => 'save',
 					'service' => isset( $input['source'] ) ? sanitize_key( (string) $input['source'] ) : 'url',
-					'params'  => [ 'url' => $url, 'title' => $title ],
+					'params'  => $hist_params,
 					'result'  => [
 						'media_id'      => $saved['media_id'],
 						'attachment_id' => $saved['attachment_id'],
 						'url'           => $saved['url'],
+						'caption'       => ! empty( $prepared['caption'] ),
+						'caption_image' => ! empty( $prepared['caption_image'] ),
 					],
 				]
 			);
@@ -93,7 +114,15 @@ final class SaveMediaInteractor {
 			return ApiResponse::ok(
 				array_merge(
 					$saved,
-					[ 'message' => 'Saved to media library. Use media_id / url on the site, do not re-upload.' ]
+					[
+						'caption'              => ! empty( $prepared['caption'] ),
+						'caption_image'        => ! empty( $prepared['caption_image'] ),
+						'caption_texts'        => isset( $prepared['caption_texts'] ) && is_array( $prepared['caption_texts'] ) ? $prepared['caption_texts'] : [],
+						'caption_image_count'  => isset( $prepared['caption_image_count'] ) ? (int) $prepared['caption_image_count'] : 0,
+						'caption_source'       => isset( $prepared['caption_source'] ) ? (string) $prepared['caption_source'] : '',
+						'caption_image_source' => isset( $prepared['caption_image_source'] ) ? (string) $prepared['caption_image_source'] : '',
+						'message'              => 'Saved to media library. Use media_id / url on the site, do not re-upload.',
+					]
 				)
 			);
 		} catch ( StudioException $e ) {

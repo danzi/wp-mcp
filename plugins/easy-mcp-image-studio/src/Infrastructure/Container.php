@@ -31,11 +31,22 @@ use EasyMCP\ImageStudio\Infrastructure\Http\WpHttpClient;
 use EasyMCP\ImageStudio\Infrastructure\Image\CaptionFontStore;
 use EasyMCP\ImageStudio\Infrastructure\Image\GdPixelPipeline;
 use EasyMCP\ImageStudio\Infrastructure\Image\ImagickPixelPipeline;
+use EasyMCP\ImageStudio\Infrastructure\Image\OverlayImageLoader;
 use EasyMCP\ImageStudio\Infrastructure\Image\PixelPipelineFactory;
 use EasyMCP\ImageStudio\Infrastructure\Logger\WpLogger;
 use EasyMCP\ImageStudio\Infrastructure\Repository\WpHistoryRepository;
 use EasyMCP\ImageStudio\Infrastructure\Repository\WpMediaRepository;
 use EasyMCP\ImageStudio\Infrastructure\Repository\WpSettingsRepository;
+use EasyMCP\ImageStudio\Infrastructure\Repository\WpLayoutPresetRepository;
+use EasyMCP\ImageStudio\Domain\Repository\LayoutPresetRepositoryInterface;
+use EasyMCP\ImageStudio\Application\Interactor\ListLayoutPresetsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\SaveLayoutPresetInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ImportLayoutPresetsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ImportSettingsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ExportSettingsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ExportCaptionFontsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\ImportCaptionFontsInteractor;
+use EasyMCP\ImageStudio\Application\Interactor\DeleteLayoutPresetInteractor;
 use EasyMCP\ImageStudio\Infrastructure\Rest\RegisterRest;
 use EasyMCP\ImageStudio\Infrastructure\Service\GenerateServiceFactory;
 use EasyMCP\ImageStudio\Infrastructure\Service\GrokGenerateService;
@@ -60,13 +71,20 @@ final class Container {
 		$this->services[ HistoryRepositoryInterface::class ]  = new WpHistoryRepository( $this->get( SettingsRepositoryInterface::class ) );
 		$this->services[ MediaRepositoryInterface::class ]    = new WpMediaRepository();
 		$this->services[ CaptionFontStore::class ]            = new CaptionFontStore();
+		$this->services[ LayoutPresetRepositoryInterface::class ] = new WpLayoutPresetRepository();
 		$this->services[ PixelPipelineFactory::class ]        = new PixelPipelineFactory(
 			new ImagickPixelPipeline(),
 			new GdPixelPipeline()
 		);
+		$this->services[ OverlayImageLoader::class ]          = new OverlayImageLoader(
+			$this->get( HttpClientInterface::class ),
+			$this->get( LoggerInterface::class )
+		);
 		$this->services[ PrepareMediaInteractor::class ]      = new PrepareMediaInteractor(
 			$this->get( SettingsRepositoryInterface::class ),
 			$this->get( PixelPipelineFactory::class ),
+			$this->get( OverlayImageLoader::class ),
+			$this->get( LayoutPresetRepositoryInterface::class ),
 			$this->get( LoggerInterface::class )
 		);
 
@@ -117,6 +135,36 @@ final class Container {
 			$this->get( ServiceCatalog::class ),
 			$this->get( SettingsRepositoryInterface::class ),
 			$this->get( HistoryRepositoryInterface::class ),
+			$this->get( CaptionFontStore::class ),
+			$this->get( LayoutPresetRepositoryInterface::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ ListLayoutPresetsInteractor::class ] = new ListLayoutPresetsInteractor(
+			$this->get( LayoutPresetRepositoryInterface::class )
+		);
+		$this->services[ SaveLayoutPresetInteractor::class ] = new SaveLayoutPresetInteractor(
+			$this->get( LayoutPresetRepositoryInterface::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ DeleteLayoutPresetInteractor::class ] = new DeleteLayoutPresetInteractor(
+			$this->get( LayoutPresetRepositoryInterface::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ ImportLayoutPresetsInteractor::class ] = new ImportLayoutPresetsInteractor(
+			$this->get( LayoutPresetRepositoryInterface::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ ExportSettingsInteractor::class ] = new ExportSettingsInteractor(
+			$this->get( SettingsRepositoryInterface::class )
+		);
+		$this->services[ ImportSettingsInteractor::class ] = new ImportSettingsInteractor(
+			$this->get( SettingsRepositoryInterface::class ),
+			$this->get( LoggerInterface::class )
+		);
+		$this->services[ ExportCaptionFontsInteractor::class ] = new ExportCaptionFontsInteractor(
+			$this->get( CaptionFontStore::class )
+		);
+		$this->services[ ImportCaptionFontsInteractor::class ] = new ImportCaptionFontsInteractor(
 			$this->get( CaptionFontStore::class ),
 			$this->get( LoggerInterface::class )
 		);
@@ -181,6 +229,7 @@ final class Container {
 			$this->get( MediaRepositoryInterface::class ),
 			$this->get( HistoryRepositoryInterface::class ),
 			$this->get( PrepareMediaInteractor::class ),
+			$this->get( SettingsRepositoryInterface::class ),
 			$this->get( LoggerInterface::class )
 		);
 
@@ -194,6 +243,9 @@ final class Container {
 			$this->get( ListLibraryInteractor::class ),
 			$this->get( ApplyLibraryInteractor::class ),
 			$this->get( DeleteHistoryInteractor::class ),
+			$this->get( ListLayoutPresetsInteractor::class ),
+			$this->get( SaveLayoutPresetInteractor::class ),
+			$this->get( DeleteLayoutPresetInteractor::class ),
 			$this->get( LoggerInterface::class )
 		);
 		add_action( 'wp_abilities_api_categories_init', [ $abilities, 'register_category' ] );
@@ -214,7 +266,15 @@ final class Container {
 			$this->get( ListCaptionFontsInteractor::class ),
 			$this->get( UploadCaptionFontInteractor::class ),
 			$this->get( DeleteCaptionFontInteractor::class ),
-			$this->get( TestConnectionInteractor::class )
+			$this->get( TestConnectionInteractor::class ),
+			$this->get( ListLayoutPresetsInteractor::class ),
+			$this->get( SaveLayoutPresetInteractor::class ),
+			$this->get( DeleteLayoutPresetInteractor::class ),
+			$this->get( ImportLayoutPresetsInteractor::class ),
+			$this->get( ImportSettingsInteractor::class ),
+			$this->get( ExportSettingsInteractor::class ),
+			$this->get( ExportCaptionFontsInteractor::class ),
+			$this->get( ImportCaptionFontsInteractor::class )
 		);
 		add_action( 'rest_api_init', [ $rest, 'register' ] );
 
