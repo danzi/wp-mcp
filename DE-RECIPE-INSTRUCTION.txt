@@ -87,7 +87,9 @@ recepts/<slug>/
   "save_to_media": true,
   "strip_meta": true,
   "unify": true,
-  "layout_enabled": true
+  "layout_enabled": true,
+  "layout_preset": "recipe-v1",
+  "caption_images": [] <--- пока что пусть будет так без картинок
 }
 
 - layout_enabled: true — обязателен для пина с оверлеем.
@@ -129,6 +131,7 @@ recepts/<slug>/
   "strip_meta": true,
   "unify": true,
   "layout_enabled": true,
+  "layout_preset": "recipe-v1"
   "captions": [
     {
       "role": "title",
@@ -142,16 +145,12 @@ recepts/<slug>/
       "adaptive_color": true
     },
     {
-      "role": "time",
-      "text": "12 Min",
-      "adaptive_color": true
-    },
-    {
       "role": "cta",
       "text": "⬇ Das komplette Rezept entdecken →",
       "adaptive_color": true
     }
-  ]
+  ],
+  "caption_images": [] <--- пока что пусть будет так без картинок
 }
 
 Роли должны совпадать с зонами пресета (title, subtitle, time, cta, иногда badge / ingredient).
@@ -216,8 +215,7 @@ adaptive_color — флаг «разрешить умную подстройку
 
 - title (pin_img_title) — короткое название блюда (1–2 слова). Примеры: «Flammkuchen», «Kartoffelauflauf», «Carbonara».
 - subtitle (pin_img_description) — один короткий хук (макс. ~15–20 знаков). Примеры: «Dünn & knusprig», «Längster Käse-Pull», «Käse fließt».
-- time (pin_time) — отдельно, формат «12 Min» / «25 Min» (БЕЗ эмодзи ⏱).
-- На пине минимум текста: название + хук + время. Иначе оверлей закрывает фото.
+- На пине минимум текста: название + хук. Иначе оверлей закрывает фото.
 - cta — если роль есть в пресете/Settings: призыв, напр. «⬇ Das komplette Rezept entdecken →»
 - Низкокалорийное блюдо — фраза в subtitle или отдельной роли, если она есть: «Iss und nimm ab» / «Wenig Kalorien, aber super lecker»
 - Иконки 3–5 — только через image roles пресета, если настроены; иначе не имитируй их в FLUX-промпте

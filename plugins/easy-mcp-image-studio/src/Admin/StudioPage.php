@@ -261,6 +261,7 @@ final class StudioPage {
 							<h2><?php echo esc_html__( 'Presets', 'easy-mcp-image-studio' ); ?></h2>
 							<p class="emis-layout-list-actions">
 								<button type="button" class="button button-primary" id="emis-layout-new"><?php echo esc_html__( 'New preset', 'easy-mcp-image-studio' ); ?></button>
+								<button type="button" class="button" id="emis-layout-duplicate" title="<?php echo esc_attr__( 'Duplicate the preset open in the editor (new id/name)', 'easy-mcp-image-studio' ); ?>"><?php echo esc_html__( 'Duplicate preset', 'easy-mcp-image-studio' ); ?></button>
 								<button type="button" class="button" id="emis-layout-refresh"><?php echo esc_html__( 'Refresh', 'easy-mcp-image-studio' ); ?></button>
 								<button type="button" class="button" id="emis-layout-export-all" title="<?php echo esc_attr__( 'Download all presets as JSON', 'easy-mcp-image-studio' ); ?>"><?php echo esc_html__( 'Export all', 'easy-mcp-image-studio' ); ?></button>
 								<button type="button" class="button" id="emis-layout-export-one" title="<?php echo esc_attr__( 'Download the preset open in the editor', 'easy-mcp-image-studio' ); ?>"><?php echo esc_html__( 'Export current', 'easy-mcp-image-studio' ); ?></button>
@@ -307,8 +308,11 @@ final class StudioPage {
 								<div class="emis-layout-header__actions">
 									<button type="button" class="button" id="emis-layout-undo" title="Ctrl+Z" disabled><?php echo esc_html__( 'Undo', 'easy-mcp-image-studio' ); ?></button>
 									<button type="button" class="button" id="emis-layout-redo" title="Ctrl+Y" disabled><?php echo esc_html__( 'Redo', 'easy-mcp-image-studio' ); ?></button>
-									<span id="emis-layout-unsaved" class="emis-layout-unsaved" hidden></span>
-									<button type="button" class="button button-primary" id="emis-layout-save"><?php echo esc_html__( 'Save', 'easy-mcp-image-studio' ); ?></button>
+									<button type="button" class="button button-primary" id="emis-layout-save">
+										<span class="emis-layout-save__label"><?php echo esc_html__( 'Save', 'easy-mcp-image-studio' ); ?></span>
+										<span id="emis-layout-unsaved" class="emis-layout-save__unsaved" aria-hidden="true">unsaved</span>
+									</button>
+									<button type="button" class="button" id="emis-layout-reset" title="<?php echo esc_attr__( 'Discard edits and restore the last saved version of this preset', 'easy-mcp-image-studio' ); ?>" disabled><?php echo esc_html__( 'Reset', 'easy-mcp-image-studio' ); ?></button>
 									<button type="button" class="button" id="emis-layout-delete"><?php echo esc_html__( 'Delete', 'easy-mcp-image-studio' ); ?></button>
 								</div>
 							</div>
@@ -330,6 +334,7 @@ final class StudioPage {
 												<button type="button" class="button button-small" id="emis-layout-add-text"><?php echo esc_html__( '+ Text', 'easy-mcp-image-studio' ); ?></button>
 												<button type="button" class="button button-small" id="emis-layout-add-image"><?php echo esc_html__( '+ Image', 'easy-mcp-image-studio' ); ?></button>
 												<button type="button" class="button button-small" id="emis-layout-add-set"><?php echo esc_html__( '+ Image set', 'easy-mcp-image-studio' ); ?></button>
+												<button type="button" class="button button-small emis-layout-paste-zone" id="emis-layout-zone-paste" title="<?php echo esc_attr__( 'Paste zone from clipboard into this preset', 'easy-mcp-image-studio' ); ?>" aria-label="<?php echo esc_attr__( 'Paste zone', 'easy-mcp-image-studio' ); ?>">📥 <?php echo esc_html__( 'Paste zone', 'easy-mcp-image-studio' ); ?></button>
 											</span>
 										</div>
 										<div id="emis-layout-zone-list" class="emis-layout-zone-list"></div>
@@ -339,12 +344,17 @@ final class StudioPage {
 										<div class="emis-layout-zone-form-head">
 											<h3 id="emis-layout-zone-form-title"><?php echo esc_html__( 'Zone properties', 'easy-mcp-image-studio' ); ?></h3>
 											<span class="emis-layout-zone-form-icons">
+												<button type="button" class="button-link emis-layout-icon-btn" id="emis-layout-zone-copy" title="<?php echo esc_attr__( 'Copy zone (paste into another preset)', 'easy-mcp-image-studio' ); ?>" aria-label="<?php echo esc_attr__( 'Copy zone', 'easy-mcp-image-studio' ); ?>">📋</button>
 												<button type="button" class="button-link emis-layout-icon-btn" id="emis-layout-zone-dup" title="<?php echo esc_attr__( 'Duplicate zone', 'easy-mcp-image-studio' ); ?>" aria-label="<?php echo esc_attr__( 'Duplicate', 'easy-mcp-image-studio' ); ?>">⧉</button>
 												<button type="button" class="button-link emis-layout-icon-btn is-danger" id="emis-layout-zone-delete" title="<?php echo esc_attr__( 'Remove zone', 'easy-mcp-image-studio' ); ?>" aria-label="<?php echo esc_attr__( 'Remove', 'easy-mcp-image-studio' ); ?>">×</button>
 											</span>
 										</div>
 
 										<div class="emis-layout-zone-grid">
+											<label class="emis-layout-span-2 emis-inline">
+												<input type="checkbox" id="emis-lz-active" checked />
+												<?php echo esc_html__( 'Active (render content for this role)', 'easy-mcp-image-studio' ); ?>
+											</label>
 											<label><?php echo esc_html__( 'Role', 'easy-mcp-image-studio' ); ?>
 												<select id="emis-lz-role">
 													<option value="title">title</option>
@@ -371,20 +381,37 @@ final class StudioPage {
 											<label><?php echo esc_html__( 'Label', 'easy-mcp-image-studio' ); ?>
 												<input type="text" id="emis-lz-label" class="regular-text" />
 											</label>
-											<label class="emis-layout-span-2"><?php echo esc_html__( 'Placeholder (canvas preview)', 'easy-mcp-image-studio' ); ?>
+											<label class="emis-layout-span-2" id="emis-lz-placeholder-wrap"><span id="emis-lz-placeholder-label"><?php echo esc_html__( 'Placeholder (canvas preview)', 'easy-mcp-image-studio' ); ?></span>
 												<input type="text" id="emis-lz-placeholder" class="regular-text" placeholder="Type sample text to preview wrap / expand" />
+												<span class="description" id="emis-lz-placeholder-hint"></span>
 											</label>
 											<label><?php echo esc_html__( 'Left %', 'easy-mcp-image-studio' ); ?>
-												<input type="number" id="emis-lz-left" step="0.1" min="0" max="100" />
+												<input type="number" id="emis-lz-left" step="0.1" min="-200" max="300" />
 											</label>
 											<label><?php echo esc_html__( 'Top %', 'easy-mcp-image-studio' ); ?>
-												<input type="number" id="emis-lz-top" step="0.1" min="0" max="100" />
+												<input type="number" id="emis-lz-top" step="0.1" min="-200" max="300" />
 											</label>
 											<label><?php echo esc_html__( 'Box W %', 'easy-mcp-image-studio' ); ?>
 												<input type="number" id="emis-lz-box-w" step="0.1" min="1" max="100" />
 											</label>
 											<label><?php echo esc_html__( 'Box H %', 'easy-mcp-image-studio' ); ?>
 												<input type="number" id="emis-lz-box-h" step="0.1" min="1" max="100" />
+											</label>
+											<label class="emis-layout-span-2 emis-inline">
+												<input type="checkbox" id="emis-lz-float-pos" />
+												<?php echo esc_html__( 'Floating position (random px each render)', 'easy-mcp-image-studio' ); ?>
+											</label>
+											<label><?php echo esc_html__( 'Float X min px', 'easy-mcp-image-studio' ); ?>
+												<input type="number" id="emis-lz-float-x-min" step="1" min="-500" max="500" />
+											</label>
+											<label><?php echo esc_html__( 'Float X max px', 'easy-mcp-image-studio' ); ?>
+												<input type="number" id="emis-lz-float-x-max" step="1" min="-500" max="500" />
+											</label>
+											<label><?php echo esc_html__( 'Float Y min px', 'easy-mcp-image-studio' ); ?>
+												<input type="number" id="emis-lz-float-y-min" step="1" min="-500" max="500" />
+											</label>
+											<label><?php echo esc_html__( 'Float Y max px', 'easy-mcp-image-studio' ); ?>
+												<input type="number" id="emis-lz-float-y-max" step="1" min="-500" max="500" />
 											</label>
 										</div>
 
@@ -407,7 +434,7 @@ final class StudioPage {
 													<label><?php echo esc_html__( 'Font', 'easy-mcp-image-studio' ); ?>
 														<select id="emis-lz-font"></select>
 													</label>
-													<label><?php echo esc_html__( 'Custom file', 'easy-mcp-image-studio' ); ?>
+													<label class="emis-font-custom-row" id="emis-lz-font-custom-row"><?php echo esc_html__( 'Custom file', 'easy-mcp-image-studio' ); ?>
 														<select id="emis-lz-font-custom"></select>
 													</label>
 													<label class="emis-inline"><input type="checkbox" id="emis-lz-bold" /> <?php echo esc_html__( 'Bold', 'easy-mcp-image-studio' ); ?></label>
@@ -428,18 +455,25 @@ final class StudioPage {
 												<div class="emis-lz-group__title"><?php echo esc_html__( 'Stroke', 'easy-mcp-image-studio' ); ?></div>
 												<div class="emis-layout-zone-grid">
 													<label><?php echo esc_html__( 'Stroke px (primary)', 'easy-mcp-image-studio' ); ?>
-														<input type="number" id="emis-lz-stroke" min="0" max="20" />
+														<input type="number" id="emis-lz-stroke" min="0" max="60" />
 													</label>
 													<label><?php echo esc_html__( 'Stroke color (primary)', 'easy-mcp-image-studio' ); ?>
 														<input type="color" id="emis-lz-stroke-color" />
 													</label>
 													<label><?php echo esc_html__( 'Stroke px (alternate)', 'easy-mcp-image-studio' ); ?>
-														<input type="number" id="emis-lz-stroke-alt" min="0" max="20" />
+														<input type="number" id="emis-lz-stroke-alt" min="0" max="60" />
 													</label>
 													<label><?php echo esc_html__( 'Stroke color (alternate)', 'easy-mcp-image-studio' ); ?>
 														<input type="color" id="emis-lz-stroke-color-alt" />
 													</label>
+													<label><?php echo esc_html__( 'Stroke opacity % (primary)', 'easy-mcp-image-studio' ); ?>
+														<input type="number" id="emis-lz-stroke-opacity" min="0" max="100" />
+													</label>
+													<label><?php echo esc_html__( 'Stroke opacity % (alternate)', 'easy-mcp-image-studio' ); ?>
+														<input type="number" id="emis-lz-stroke-opacity-alt" min="0" max="100" />
+													</label>
 												</div>
+												<p class="description"><?php echo esc_html__( 'Stroke opacity is independent of fill opacity. Adaptive may use stroke (when stroke px &gt; 0, thickness at least 5px) instead of soft background — never both at once.', 'easy-mcp-image-studio' ); ?></p>
 											</div>
 											<div class="emis-lz-group">
 												<div class="emis-lz-group__title"><?php echo esc_html__( 'Shadow', 'easy-mcp-image-studio' ); ?></div>

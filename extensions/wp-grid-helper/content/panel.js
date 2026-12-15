@@ -59,6 +59,241 @@
     });
   }
 
+  function markAction(btn, label) {
+    if (!btn) return;
+    const prev = btn.getAttribute("data-copy-label") || btn.textContent;
+    btn.setAttribute("data-copy-label", prev);
+    btn.textContent = label;
+    btn.classList.add("fh-btn-copied");
+    clearTimeout(btn._copiedTimer);
+    btn._copiedTimer = setTimeout(() => {
+      btn.textContent = btn.getAttribute("data-copy-label") || prev;
+      btn.classList.remove("fh-btn-copied");
+    }, 1400);
+  }
+
+  const PIN_LINK_KEYS = ["link", "url", "website", "pin_link", "pin_url", "source_url", "href"];
+  const PIN_TAG_KEYS = ["tags", "tag", "topics", "tagged_topics", "pin_tags"];
+
+  const PIN_CREATE_FIELDS = [
+    {
+      key: "title",
+      label: "Title",
+      kind: "input",
+      selectors: ["#storyboard-selector-title"],
+    },
+    {
+      key: "description",
+      label: "Description",
+      kind: "draft",
+      selectors: [
+        "#dweb-comment-editor-container [aria-label='Describe your Pin']",
+        "#dweb-comment-editor-container .public-DraftEditor-content[contenteditable='true']",
+        "#mweb-comment-editor-container .public-DraftEditor-content[contenteditable='true']",
+      ],
+    },
+    {
+      key: "link",
+      label: "Link",
+      kind: "input",
+      selectors: ["#WebsiteField"],
+    },
+    {
+      key: "tags",
+      label: "Tagged topics",
+      kind: "input",
+      selectors: ["#combobox-storyboard-interest-tags"],
+    },
+  ];
+
+  function pageQuery(selectors) {
+    const list = Array.isArray(selectors) ? selectors : [selectors];
+    for (let i = 0; i < list.length; i++) {
+      const nodes = document.querySelectorAll(list[i]);
+      for (let j = 0; j < nodes.length; j++) {
+        const n = nodes[j];
+        if (n.closest && n.closest(".fh-root, .wfh-root")) continue;
+        return n;
+      }
+    }
+    return null;
+  }
+
+  function setNativeValue(el, value) {
+    const text = value == null ? "" : String(value);
+    if (!el) return false;
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, "value");
+    if (desc && desc.set) desc.set.call(el, text);
+    else el.value = text;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  function fireSyntheticPaste(el, text) {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", text);
+    let ev;
+    try {
+      ev = new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clipboardData: dt,
+      });
+    } catch (e) {
+      ev = new Event("paste", { bubbles: true, cancelable: true, composed: true });
+    }
+    try {
+      if (!ev.clipboardData) Object.defineProperty(ev, "clipboardData", { value: dt });
+    } catch (e2) {}
+    el.dispatchEvent(ev);
+  }
+
+  function fillDraftEditor(el, value) {
+    const text = value == null ? "" : String(value);
+    if (!el) return Promise.resolve(false);
+    el.focus();
+    document.execCommand("selectAll", false, null);
+    if (!text) {
+      document.execCommand("delete", false, null);
+      return Promise.resolve(true);
+    }
+    // One paste only (same path as Ctrl+V). Extra insertText/Range desyncs Draft UI.
+    return navigator.clipboard.writeText(text).then(function () {
+      el.focus();
+      document.execCommand("selectAll", false, null);
+      if (!document.execCommand("paste")) fireSyntheticPaste(el, text);
+    }).catch(function () {
+      el.focus();
+      document.execCommand("selectAll", false, null);
+      fireSyntheticPaste(el, text);
+    }).then(function () {
+      return true;
+    });
+  }
+
+  function setPinField(el, field, value) {
+    if (!el || !field) return Promise.resolve(false);
+    if (field.kind === "draft") return fillDraftEditor(el, value);
+    el.focus();
+    setNativeValue(el, value);
+    return Promise.resolve(true);
+  }
+
+  function rowLink(row) {
+    for (let i = 0; i < PIN_LINK_KEYS.length; i++) {
+      const v = cellValue(row, PIN_LINK_KEYS[i]).trim();
+      if (v) return v;
+    }
+    return "";
+  }
+
+  function rowTags(row) {
+    for (let i = 0; i < PIN_TAG_KEYS.length; i++) {
+      const v = cellValue(row, PIN_TAG_KEYS[i]).trim();
+      if (v) return v;
+    }
+    return "";
+  }
+
+  function pinCreateValue(row, key) {
+    if (key === "title") return cellValue(row, state.settings.titleField || "title");
+    if (key === "description") return cellValue(row, state.settings.descriptionField || "description");
+    if (key === "link") return rowLink(row);
+    if (key === "tags") return rowTags(row);
+    return cellValue(row, key);
+  }
+
+  function pinFieldByKey(name) {
+    for (let i = 0; i < PIN_CREATE_FIELDS.length; i++) {
+      if (PIN_CREATE_FIELDS[i].key === name) return PIN_CREATE_FIELDS[i];
+    }
+    return null;
+  }
+
+  function pinFieldForGridKey(key) {
+    const k = String(key || "");
+    const titleKey = state.settings.titleField || "title";
+    const descKey = state.settings.descriptionField || "description";
+    if (k === titleKey || k === "title") return pinFieldByKey("title");
+    if (k === descKey || k === "description") return pinFieldByKey("description");
+    if (PIN_LINK_KEYS.indexOf(k) >= 0) return pinFieldByKey("link");
+    if (PIN_TAG_KEYS.indexOf(k) >= 0) return pinFieldByKey("tags");
+    return null;
+  }
+
+  async function pasteOnePinField(row, field, btn) {
+    if (!field) return false;
+    const node = pageQuery(field.selectors);
+    if (!node) {
+      setStatus(field.label + " — no such element (" + field.selectors[0] + ")", "err");
+      return false;
+    }
+    await setPinField(node, field, pinCreateValue(row, field.key));
+    setStatus("Pasted " + field.label, "ok");
+    markAction(btn, "Pasted");
+    return true;
+  }
+
+  function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function pastePinCreate(row, btn) {
+    const missing = [];
+    const filled = [];
+    const order = ["title", "link", "tags", "description"];
+    for (let i = 0; i < order.length; i++) {
+      const field = pinFieldByKey(order[i]);
+      if (!field) continue;
+      const node = pageQuery(field.selectors);
+      if (!node) {
+        missing.push(field.label + " — no such element (" + field.selectors[0] + ")");
+        continue;
+      }
+      await setPinField(node, field, pinCreateValue(row, field.key));
+      filled.push(field.label);
+      await waitMs(40);
+    }
+    if (missing.length) {
+      setStatus(missing.join("; ") + (filled.length ? " · filled " + filled.join(", ") : ""), filled.length ? "wait" : "err");
+    } else {
+      setStatus("Pasted into Pinterest: " + filled.join(", "), "ok");
+      markAction(btn, "Pasted");
+    }
+  }
+
+  function fileNameFromUrl(url, fallback) {
+    try {
+      const u = new URL(url, location.href);
+      const base = decodeURIComponent((u.pathname.split("/").pop() || "").split("?")[0]);
+      if (base && /\.(jpe?g|png|gif|webp|avif|svg)$/i.test(base)) return base;
+    } catch (e) {}
+    const safe = String(fallback || "image").replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, "-").slice(0, 80);
+    return (safe || "image") + ".jpg";
+  }
+
+  function saveImageAs(url, filenameHint, btn) {
+    if (!url) {
+      setStatus("No image URL", "err");
+      return;
+    }
+    setStatus("Save as…", "wait");
+    send("DOWNLOAD_SAVE_AS", {
+      url: url,
+      filename: fileNameFromUrl(url, filenameHint),
+    })
+      .then(() => {
+        setStatus("Save dialog opened", "ok");
+        markAction(btn, "Saving");
+      })
+      .catch((e) => {
+        setStatus(e.message, "err");
+      });
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -415,6 +650,11 @@
     copyAll.type = "button";
     copyAll.addEventListener("click", () => copyText(buildCopyAll(row), copyAll));
     head.appendChild(copyAll);
+    const pastePin = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Paste");
+    pastePin.type = "button";
+    pastePin.title = "Fill Pinterest create Title / Description / Link";
+    pastePin.addEventListener("click", () => pastePinCreate(row, pastePin));
+    head.appendChild(pastePin);
     wrap.appendChild(head);
 
     const thumbKey = state.settings.thumbField;
@@ -432,23 +672,22 @@
       lab.appendChild(copyFeat);
       t.appendChild(lab);
       if (url) {
+        const frame = el("div", "wfh-detail-thumb-frame");
         const img = document.createElement("img");
         img.src = url;
         img.alt = "";
         img.referrerPolicy = "no-referrer";
-        t.appendChild(img);
+        frame.appendChild(img);
+        const saveAs = el("button", "fh-btn fh-btn-primary fh-btn-xs wfh-thumb-save", "Save");
+        saveAs.type = "button";
+        saveAs.title = "Save image as…";
+        saveAs.addEventListener("click", (e) => {
+          e.stopPropagation();
+          saveImageAs(url, rowTitle(row), saveAs);
+        });
+        frame.appendChild(saveAs);
+        t.appendChild(frame);
       }
-      const pathRow = el("div", "wfh-field-text wfh-feat-path", url || "—");
-      t.appendChild(pathRow);
-      const imgActions = el("div", "wfh-extra-actions");
-      const copyPath = el("button", "fh-btn fh-btn-primary fh-btn-xs", "Copy path");
-      copyPath.type = "button";
-      copyPath.addEventListener("click", (e) => {
-        e.stopPropagation();
-        copyText(url || "", copyPath);
-      });
-      imgActions.appendChild(copyPath);
-      t.appendChild(imgActions);
       wrap.appendChild(t);
     }
 
@@ -458,11 +697,21 @@
     keys.forEach((key) => {
       const block = el("div", "wfh-field");
       const label = el("div", "wfh-field-label", key);
+      const actions = el("div", "wfh-field-actions");
       const copyBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Copy");
       copyBtn.type = "button";
       const val = key === "id" ? String(row.id || "") : cellValue(row, key);
       copyBtn.addEventListener("click", () => copyText(val, copyBtn));
-      label.appendChild(copyBtn);
+      actions.appendChild(copyBtn);
+      const pinField = pinFieldForGridKey(key);
+      if (pinField) {
+        const pasteBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Paste");
+        pasteBtn.type = "button";
+        pasteBtn.title = "Paste into Pinterest " + pinField.label;
+        pasteBtn.addEventListener("click", () => pasteOnePinField(row, pinField, pasteBtn));
+        actions.appendChild(pasteBtn);
+      }
+      label.appendChild(actions);
       block.appendChild(label);
 
       if (key !== "id" && isEditable(key)) {

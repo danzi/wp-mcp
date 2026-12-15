@@ -176,6 +176,15 @@ final class CaptionFontStore {
 		return $dir;
 	}
 
+	/**
+	 * Copy bundled symbol/emoji fallback fonts from plugin assets/fonts/
+	 * into uploads. Safe to call repeatedly; skips files that already exist.
+	 * Called on activation and once per request via migrate_from_plugin.
+	 */
+	public function ensure_bundled_fonts(): void {
+		$this->migrate_from_plugin();
+	}
+
 	private function migrate_from_plugin(): void {
 		if ( self::$migrated ) {
 			return;
@@ -205,7 +214,7 @@ final class CaptionFontStore {
 			if ( is_file( $to ) ) {
 				continue;
 			}
-			copy( $src . '/' . $name, $to );
+			@copy( $src . '/' . $name, $to );
 		}
 	}
 

@@ -16,21 +16,105 @@ final class TextOverlay {
 		return CaptionConfig::draw_items( $opts ) !== [];
 	}
 
+
+	/**
+	 * Lightweight debug when EMIS_DEBUG / emis_debug is on (same gate as WpLogger).
+	 *
+	 * @param array<string, mixed> $context
+	 */
+	private static function debug( string $message, array $context = [] ): void {
+		$on = defined( 'EMIS_DEBUG' ) ? (bool) EMIS_DEBUG : (bool) get_option( 'emis_debug', false );
+		if ( ! $on ) {
+			return;
+		}
+		$line = '[EMIS][debug][caption] ' . $message;
+		if ( $context !== [] ) {
+			$encoded = function_exists( 'wp_json_encode' ) ? wp_json_encode( $context ) : json_encode( $context );
+			if ( is_string( $encoded ) ) {
+				$line .= ' ' . $encoded;
+			}
+		}
+		error_log( $line );
+	}
+
+	/**
+	 * @return array{mem_mb:float,peak_mb:float}
+	 */
+	private static function mem_snap(): array {
+		return [
+			'mem_mb'  => round( memory_get_usage( true ) / 1048576, 2 ),
+			'peak_mb' => round( memory_get_peak_usage( true ) / 1048576, 2 ),
+		];
+	}
+
+
 	/**
 	 * @param array<string, mixed> $opts
 	 */
 	public static function annotate_imagick( \Imagick $im, array $opts ): void {
-		foreach ( CaptionConfig::draw_items( $opts ) as $item ) {
+		$items = CaptionConfig::draw_items( $opts );
+		$t0    = microtime( true );
+		self::debug(
+			'annotate_imagick start',
+			array_merge(
+				[
+					'items'  => count( $items ),
+					'width'  => $im->getImageWidth(),
+					'height' => $im->getImageHeight(),
+				],
+				self::mem_snap()
+			)
+		);
+		$i = 0;
+		foreach ( $items as $item ) {
+			++$i;
 			// Build flat config from the item itself — do not re-merge full opts
 			// (re-merge could clear caption_text when caption_items is empty after sanitize).
 			$flat = array_merge(
 				CaptionConfig::defaults(),
 				CaptionConfig::item_to_flat( $item ),
 				self::overflow_flat( $item ),
-				[ 'caption' => true, 'caption_items' => [ $item ] ]
+				[
+					'caption'             => true,
+					'caption_items'       => [ $item ],
+					// Propagate global stroke engine settings from pipeline opts.
+					'stroke_native_max'   => isset( $opts['stroke_native_max'] ) ? (int) $opts['stroke_native_max'] : 11,
+					'stroke_thick_method' => isset( $opts['stroke_thick_method'] ) ? (string) $opts['stroke_thick_method'] : 'native',
+				]
 			);
-			self::annotate_imagick_one( $im, $flat );
+			$one_t0 = microtime( true );
+			try {
+				self::annotate_imagick_one( $im, $flat );
+			} catch ( \Throwable $e ) {
+				self::debug(
+					'annotate_imagick_one FAILED',
+					[
+						'item'    => $i,
+						'message' => $e->getMessage(),
+						'class'   => get_class( $e ),
+						'ms'      => (int) round( ( microtime( true ) - $one_t0 ) * 1000 ),
+					]
+				);
+				throw $e;
+			}
+			self::debug(
+				'annotate_imagick_one done',
+				[
+					'item' => $i,
+					'ms'   => (int) round( ( microtime( true ) - $one_t0 ) * 1000 ),
+				]
+			);
 		}
+		self::debug(
+			'annotate_imagick end',
+			array_merge(
+				[
+					'items' => count( $items ),
+					'ms'    => (int) round( ( microtime( true ) - $t0 ) * 1000 ),
+				],
+				self::mem_snap()
+			)
+		);
 	}
 
 	/**
@@ -41,6 +125,7 @@ final class TextOverlay {
 		// Preset px sizes are designed for a ~1920 long-edge frame (same as layout canvas).
 		// Scale to actual host so 732×1130 wrap/rows match the editor preview.
 		$cfg  = self::scale_cfg_for_host( $cfg, $im->getImageWidth(), $im->getImageHeight() );
+		$cfg  = self::bake_float_offset( $cfg );
 		$text = self::utf8( (string) ( $cfg['caption_text'] ?? '' ) );
 		if ( $text === '' ) {
 			return;
@@ -48,12 +133,53 @@ final class TextOverlay {
 		$bold      = ! empty( $cfg['caption_bold'] );
 		$italic    = ! empty( $cfg['caption_italic'] );
 		$underline = ! empty( $cfg['caption_underline'] );
-		$custom    = (string) $cfg['caption_font_custom'];
-		$font      = FontResolver::path( (string) $cfg['caption_font'], $bold, $italic, $custom );
+		$custom    = (string) ( $cfg['caption_font_custom'] ?? '' );
+		$font_key  = (string) ( $cfg['caption_font'] ?? 'sans' );
+		$font      = FontResolver::path( $font_key, $bold, $italic, $custom );
 		$falls     = FontResolver::fallbacks( $font );
-		$fake      = $bold && ( (string) $cfg['caption_font'] === 'custom' || $custom !== '' );
+		// Fake bold when a real bold face is missing (custom file, or bold path == regular path).
+		$fake = false;
+		if ( $bold ) {
+			if ( $font_key === 'custom' || $custom !== '' ) {
+				$fake = true;
+			} else {
+				try {
+					$regular = FontResolver::path( $font_key, false, $italic, $custom );
+					$fake    = ( $regular === $font );
+				} catch ( \Throwable $e ) {
+					$fake = true;
+				}
+			}
+		}
 		$stroke  = (int) $cfg['caption_stroke'];
+		$text_len = function_exists( 'mb_strlen' ) ? (int) mb_strlen( $text, 'UTF-8' ) : strlen( $text );
+		self::debug(
+			'imagick_one prepare',
+			[
+				'font_key'  => $font_key,
+				'font'      => $font,
+				'falls'     => count( $falls ),
+				'bold'      => $bold,
+				'fake_bold' => $fake,
+				'stroke'    => $stroke,
+				'text_len'  => $text_len,
+				'text_preview' => function_exists( 'mb_substr' ) ? mb_substr( $text, 0, 80, 'UTF-8' ) : substr( $text, 0, 80 ),
+				'shadow'    => (int) ( $cfg['caption_shadow'] ?? 0 ),
+				'host'      => $im->getImageWidth() . 'x' . $im->getImageHeight(),
+			]
+		);
+		$fit_t0  = microtime( true );
 		$fit     = self::fit_text_box( $im->getImageWidth(), $im->getImageHeight(), $cfg, $text );
+		self::debug(
+			'imagick_one fit',
+			[
+				'ms'         => (int) round( ( microtime( true ) - $fit_t0 ) * 1000 ),
+				'size'       => $fit['size'] ?? null,
+				'max_w'      => $fit['max_w'] ?? null,
+				'line_limit' => $fit['line_limit'] ?? null,
+				'expand'     => ! empty( $fit['expand'] ),
+			]
+		);
 		$size    = $fit['size'];
 		$text    = $fit['text'];
 		$origin  = self::origin( $im->getImageWidth(), $im->getImageHeight(), $cfg );
@@ -76,6 +202,7 @@ final class TextOverlay {
 		$layout = self::apply_line_align( $layout, $cfg );
 		$letter_sp = isset( $layout['letter_spacing'] ) ? (int) $layout['letter_spacing'] : ( isset( $cfg['caption_letter_spacing'] ) ? (int) $cfg['caption_letter_spacing'] : 0 );
 		$text_a   = max( 0.0, min( 1.0, ( (int) ( $cfg['caption_opacity'] ?? 100 ) ) / 100 ) );
+		$stroke_a = max( 0.0, min( 1.0, ( (int) ( $cfg['caption_stroke_opacity'] ?? 100 ) ) / 100 ) );
 		$fill_rgb = self::rgb( (string) ( $cfg['caption_color'] ?? '#ffffff' ) );
 		// Solid rgb + FillOpacity: rgba() fill is ignored on some Imagick builds (invisible text).
 		$fill     = new \ImagickPixel( sprintf( 'rgb(%d,%d,%d)', $fill_rgb[0], $fill_rgb[1], $fill_rgb[2] ) );
@@ -110,7 +237,7 @@ final class TextOverlay {
 		if ( $soff !== null ) {
 			$pad += (int) max( abs( $soff[0] ), abs( $soff[1] ) );
 		}
-		$pad += $sh_blur + ( $stroke > 0 ? $stroke : 0 ) + $bg_pad;
+		$pad += $sh_blur + ( $stroke > 0 ? max( $stroke, (int) round( $stroke * 2 ) ) : 0 ) + $bg_pad;
 		$bw = max( 1, $box[2] - $box[0] + $pad * 2 );
 		$bh = max( 1, $box[3] - $box[1] + $pad * 2 );
 		// Guard against absurd layer sizes.
@@ -123,6 +250,36 @@ final class TextOverlay {
 		}
 		$layer->setImageBackgroundColor( new \ImagickPixel( 'transparent' ) );
 		$layer->setImageColorspace( \Imagick::COLORSPACE_SRGB );
+		// Stroke must never cover the glyph fill. Always isolate stroke + fill on their own
+		// layers when stroke is active so fill is composited strictly on top (even at full
+		// opacity / single offset). Also use a fill layer for semi-transparent fake-bold.
+		$stroke_draw_w    = $stroke > 0 ? max( 1, (int) round( $stroke * 2 ) ) : 0;
+		$use_stroke_layer = $stroke > 0 && $stroke_draw_w > 0;
+		// Separate fill whenever stroke is present (text on top of outline) or fake-bold
+		// would stack semi-transparent draws into an opaque mess.
+		$use_fill_layer = ( $stroke > 0 && $stroke_draw_w > 0 ) || ( $fake && $text_a < 0.999 );
+		$fill_layer     = null;
+		if ( $use_fill_layer ) {
+			$fill_layer = new \Imagick();
+			$fill_layer->newImage( $bw, $bh, new \ImagickPixel( 'transparent' ) );
+			if ( method_exists( $fill_layer, 'setImageAlphaChannel' ) && defined( 'Imagick::ALPHACHANNEL_ACTIVATE' ) ) {
+				$fill_layer->setImageAlphaChannel( \Imagick::ALPHACHANNEL_ACTIVATE );
+			}
+			$fill_layer->setImageBackgroundColor( new \ImagickPixel( 'transparent' ) );
+			$fill_layer->setImageColorspace( \Imagick::COLORSPACE_SRGB );
+		}
+		// Stroke: fill covers the inner half of Imagick stroke → draw 2× so outer ring ≈ authored px.
+		// Always use stroke_layer so multi-offset + opacity never bake into the fill glyphs.
+		$stroke_layer = null;
+		if ( $use_stroke_layer ) {
+			$stroke_layer = new \Imagick();
+			$stroke_layer->newImage( $bw, $bh, new \ImagickPixel( 'transparent' ) );
+			if ( method_exists( $stroke_layer, 'setImageAlphaChannel' ) && defined( 'Imagick::ALPHACHANNEL_ACTIVATE' ) ) {
+				$stroke_layer->setImageAlphaChannel( \Imagick::ALPHACHANNEL_ACTIVATE );
+			}
+			$stroke_layer->setImageBackgroundColor( new \ImagickPixel( 'transparent' ) );
+			$stroke_layer->setImageColorspace( \Imagick::COLORSPACE_SRGB );
+		}
 		$ox = -$box[0] + $pad;
 		$oy = -$box[1] + $pad;
 
@@ -204,34 +361,161 @@ final class TextOverlay {
 			$y    = $layout['base'] + $i * $layout['step'] + $oy;
 			$runs = self::font_runs( $missing, $font, $falls, $line );
 			foreach ( $runs as $run ) {
+				// Two-pass: stroke under, fill on top.
+				// Engine settings (global): stroke_native_max + stroke_thick_method.
+				// - native (recommended): Imagick path-stroke + fill on top (O(1), IM best practice)
+				// - morphology: dilate alpha mask of the glyph (smooth halo)
+				// - ring: multi-offset outer ring (legacy, O(stroke²), very slow when thick)
+				if ( $edge instanceof \ImagickPixel && $stroke > 0 && $stroke_a > 0.001 ) {
+					$stroke_target = $stroke_layer instanceof \Imagick ? $stroke_layer : $layer;
+					$rad           = max( 1, $stroke );
+					$native_max    = isset( $opts['stroke_native_max'] ) ? (int) $opts['stroke_native_max'] : 11;
+					$native_max    = max( 0, min( 60, $native_max ) );
+					$method        = isset( $opts['stroke_thick_method'] ) ? (string) $opts['stroke_thick_method'] : 'native';
+					if ( ! in_array( $method, [ 'native', 'morphology', 'ring' ], true ) ) {
+						$method = 'native';
+					}
+					$use_native = ( $rad <= $native_max ) || $method === 'native';
+
+					if ( $use_native ) {
+						// Standard IM approach: stroke pass (inward half will be covered by fill), then fill on top.
+						$pen_s = self::imagick_pen( $run['font'], $size, $bold && ! $fake, $italic, false );
+						if ( method_exists( $pen_s, 'setFillOpacity' ) ) {
+							$pen_s->setFillOpacity( 0.0 );
+						}
+						$pen_s->setStrokeColor( $edge );
+						$pen_s->setStrokeWidth( max( 1, (int) round( $rad * 2 ) ) );
+						$pen_s->setStrokeAntialias( true );
+						if ( method_exists( $pen_s, 'setStrokeOpacity' ) ) {
+							$pen_s->setStrokeOpacity( 1.0 );
+						}
+						foreach ( $shift as $d ) {
+							$pen_s->annotation( $x + $d[0], $y + $d[1], $run['text'] );
+						}
+						$stroke_target->drawImage( $pen_s );
+						$pen_s->destroy();
+					} elseif ( $method === 'morphology' && method_exists( $stroke_target, 'morphologyImage' ) ) {
+						// Draw solid glyph mask, dilate alpha, colorize as outline.
+						$mask = new \Imagick();
+						$mask->newImage( $bw, $bh, new \ImagickPixel( 'transparent' ) );
+						if ( method_exists( $mask, 'setImageAlphaChannel' ) && defined( 'Imagick::ALPHACHANNEL_ACTIVATE' ) ) {
+							$mask->setImageAlphaChannel( \Imagick::ALPHACHANNEL_ACTIVATE );
+						}
+						$mask->setImageColorspace( \Imagick::COLORSPACE_SRGB );
+						$pen_m = self::imagick_pen( $run['font'], $size, $bold && ! $fake, $italic, false );
+						$pen_m->setFillColor( new \ImagickPixel( 'white' ) );
+						$pen_m->setStrokeWidth( 0 );
+						foreach ( $shift as $d ) {
+							$pen_m->annotation( $x + $d[0], $y + $d[1], $run['text'] );
+						}
+						$mask->drawImage( $pen_m );
+						$pen_m->destroy();
+						try {
+							// Disk radius ≈ authored stroke px.
+							$kernel = \ImagickKernel::fromBuiltin( \Imagick::KERNEL_DISK, (string) max( 1, $rad ) );
+							$mask->morphologyImage( \Imagick::MORPHOLOGY_DILATE, 1, $kernel );
+						} catch ( \Throwable $e ) {
+							// Fallback: native stroke if morphology fails.
+							$pen_s = self::imagick_pen( $run['font'], $size, $bold && ! $fake, $italic, false );
+							if ( method_exists( $pen_s, 'setFillOpacity' ) ) {
+								$pen_s->setFillOpacity( 0.0 );
+							}
+							$pen_s->setStrokeColor( $edge );
+							$pen_s->setStrokeWidth( max( 1, (int) round( $rad * 2 ) ) );
+							$pen_s->setStrokeAntialias( true );
+							foreach ( $shift as $d ) {
+								$pen_s->annotation( $x + $d[0], $y + $d[1], $run['text'] );
+							}
+							$stroke_target->drawImage( $pen_s );
+							$pen_s->destroy();
+							$mask->clear();
+							$mask->destroy();
+							$mask = null;
+						}
+						if ( $mask instanceof \Imagick ) {
+							// Tint white dilated mask with stroke color, keep alpha.
+							$tint = new \Imagick();
+							$tint->newImage( $bw, $bh, $edge );
+							$tint->setImageAlphaChannel( \Imagick::ALPHACHANNEL_ACTIVATE );
+							$tint->compositeImage( $mask, \Imagick::COMPOSITE_COPYOPACITY, 0, 0 );
+							$stroke_target->compositeImage( $tint, \Imagick::COMPOSITE_OVER, 0, 0 );
+							$tint->clear();
+							$tint->destroy();
+							$mask->clear();
+							$mask->destroy();
+						}
+					} else {
+						// Legacy multi-offset outer ring (expensive; only when explicitly chosen).
+						$pen_s = self::imagick_pen( $run['font'], $size, $bold && ! $fake, $italic, false );
+						$pen_s->setFillColor( $edge );
+						if ( method_exists( $pen_s, 'setFillOpacity' ) ) {
+							$pen_s->setFillOpacity( 1.0 );
+						}
+						$pen_s->setStrokeWidth( 0 );
+						$rad2 = ( $rad - 0.5 ) * ( $rad - 0.5 );
+						for ( $sx = -$rad; $sx <= $rad; $sx++ ) {
+							for ( $sy = -$rad; $sy <= $rad; $sy++ ) {
+								if ( $sx === 0 && $sy === 0 ) {
+									continue;
+								}
+								if ( abs( $sx ) < $rad && abs( $sy ) < $rad && ( $sx * $sx + $sy * $sy ) < $rad2 ) {
+									continue;
+								}
+								foreach ( $shift as $d ) {
+									$pen_s->annotation( $x + $d[0] + $sx, $y + $d[1] + $sy, $run['text'] );
+								}
+							}
+						}
+						$stroke_target->drawImage( $pen_s );
+						$pen_s->destroy();
+					}
+				}
 				$pen = self::imagick_pen( $run['font'], $size, $bold && ! $fake, $italic, false );
 				$pen->setFillColor( $fill );
 				if ( method_exists( $pen, 'setFillOpacity' ) ) {
-					$pen->setFillOpacity( $text_a );
+					// Full opacity on fill_layer; text alpha applied once at composite time.
+					$pen->setFillOpacity( $use_fill_layer ? 1.0 : $text_a );
 				}
-				if ( $edge instanceof \ImagickPixel ) {
-					$pen->setStrokeColor( $edge );
-					$pen->setStrokeWidth( $stroke );
-					$pen->setStrokeAntialias( true );
-					if ( method_exists( $pen, 'setStrokeOpacity' ) ) {
-						$pen->setStrokeOpacity( $text_a );
-					}
-				} else {
-					$pen->setStrokeWidth( 0 );
-				}
+				$pen->setStrokeWidth( 0 );
+				$draw_target = $use_fill_layer && $fill_layer instanceof \Imagick ? $fill_layer : $layer;
 				foreach ( $shift as $d ) {
 					$pen->annotation( $x + $d[0], $y + $d[1], $run['text'] );
 				}
-				$layer->drawImage( $pen );
-				$m = $layer->queryFontMetrics( $pen, $run['text'] === '' ? ' ' : $run['text'] );
+				$draw_target->drawImage( $pen );
+				$m = $draw_target->queryFontMetrics( $pen, $run['text'] === '' ? ' ' : $run['text'] );
 				$w = is_array( $m ) && isset( $m['textWidth'] ) ? (int) ceil( (float) $m['textWidth'] ) : 0;
 				$pen->destroy();
 				$nch = function_exists( 'mb_strlen' ) ? max( 1, (int) mb_strlen( $run['text'] === '' ? ' ' : $run['text'], 'UTF-8' ) ) : max( 1, strlen( $run['text'] === '' ? ' ' : $run['text'] ) );
 				$x += max( 0, $w ) + ( $fake ? $shift[ count( $shift ) - 1 ][0] : 0 ) + ( isset( $letter_sp ) && $letter_sp !== 0 && $nch > 1 ? $letter_sp * ( $nch - 1 ) : 0 );
 			}
 			if ( $underline ) {
-				self::imagick_underline( $layer, $x0, $x, $y, $size, $fill, $text_a );
+				$ul_target = $use_fill_layer && $fill_layer instanceof \Imagick ? $fill_layer : $layer;
+				self::imagick_underline( $ul_target, $x0, $x, $y, $size, $fill, $use_fill_layer ? 1.0 : $text_a );
 			}
+		}
+
+		// Composite stroke under fill — text glyphs always sit on top of any outline.
+		if ( $use_stroke_layer && $stroke_layer instanceof \Imagick ) {
+			if ( $stroke_a < 0.999 && method_exists( $stroke_layer, 'evaluateImage' ) && defined( 'Imagick::EVALUATE_MULTIPLY' ) && defined( 'Imagick::CHANNEL_ALPHA' ) ) {
+				try {
+					$stroke_layer->evaluateImage( \Imagick::EVALUATE_MULTIPLY, $stroke_a, \Imagick::CHANNEL_ALPHA );
+				} catch ( \Throwable $e ) {
+				}
+			}
+			$layer->compositeImage( $stroke_layer, \Imagick::COMPOSITE_OVER, 0, 0 );
+			$stroke_layer->clear();
+			$stroke_layer->destroy();
+		}
+		if ( $use_fill_layer && $fill_layer instanceof \Imagick ) {
+			if ( $text_a < 0.999 && method_exists( $fill_layer, 'evaluateImage' ) && defined( 'Imagick::EVALUATE_MULTIPLY' ) && defined( 'Imagick::CHANNEL_ALPHA' ) ) {
+				try {
+					$fill_layer->evaluateImage( \Imagick::EVALUATE_MULTIPLY, $text_a, \Imagick::CHANNEL_ALPHA );
+				} catch ( \Throwable $e ) {
+				}
+			}
+			$layer->compositeImage( $fill_layer, \Imagick::COMPOSITE_OVER, 0, 0 );
+			$fill_layer->clear();
+			$fill_layer->destroy();
 		}
 
 		if ( abs( $rot ) > 0.01 && abs( $rot - 360.0 ) > 0.01 ) {
@@ -260,15 +544,61 @@ final class TextOverlay {
 		if ( ! function_exists( 'imagettftext' ) ) {
 			throw new StudioException( 'GD FreeType is required to draw caption text.', 'caption_freetype' );
 		}
-		foreach ( CaptionConfig::draw_items( $opts ) as $item ) {
+		$items = CaptionConfig::draw_items( $opts );
+		$t0    = microtime( true );
+		self::debug(
+			'annotate_gd start',
+			array_merge(
+				[
+					'items'  => count( $items ),
+					'width'  => imagesx( $im ),
+					'height' => imagesy( $im ),
+				],
+				self::mem_snap()
+			)
+		);
+		$i = 0;
+		foreach ( $items as $item ) {
+			++$i;
 			$flat = array_merge(
 				CaptionConfig::defaults(),
 				CaptionConfig::item_to_flat( $item ),
 				self::overflow_flat( $item ),
 				[ 'caption' => true, 'caption_items' => [ $item ] ]
 			);
-			self::annotate_gd_one( $im, $flat );
+			$one_t0 = microtime( true );
+			try {
+				self::annotate_gd_one( $im, $flat );
+			} catch ( \Throwable $e ) {
+				self::debug(
+					'annotate_gd_one FAILED',
+					[
+						'item'    => $i,
+						'message' => $e->getMessage(),
+						'class'   => get_class( $e ),
+						'ms'      => (int) round( ( microtime( true ) - $one_t0 ) * 1000 ),
+					]
+				);
+				throw $e;
+			}
+			self::debug(
+				'annotate_gd_one done',
+				[
+					'item' => $i,
+					'ms'   => (int) round( ( microtime( true ) - $one_t0 ) * 1000 ),
+				]
+			);
 		}
+		self::debug(
+			'annotate_gd end',
+			array_merge(
+				[
+					'items' => count( $items ),
+					'ms'    => (int) round( ( microtime( true ) - $t0 ) * 1000 ),
+				],
+				self::mem_snap()
+			)
+		);
 	}
 
 	/**
@@ -306,7 +636,14 @@ final class TextOverlay {
 				$out[ 'caption_' . $k ] = $item[ $k ];
 			}
 		}
-		if ( ! empty( $item['adaptive_color'] ) || ! empty( $item['adaptive'] ) ) {
+		// adaptive_color is authoritative; legacy `adaptive` only if flag absent.
+		if ( array_key_exists( 'adaptive_color', $item ) ) {
+			if ( ! empty( $item['adaptive_color'] ) ) {
+				$out['caption_adaptive_color'] = true;
+				$out['caption_adaptive']       = true;
+			}
+			// explicit false → leave adaptive off even if kind set adaptive
+		} elseif ( ! empty( $item['adaptive'] ) ) {
 			$out['caption_adaptive_color'] = true;
 			$out['caption_adaptive']       = true;
 		}
@@ -319,8 +656,14 @@ final class TextOverlay {
 		if ( array_key_exists( 'stroke_alt', $item ) && $item['stroke_alt'] !== null && $item['stroke_alt'] !== '' ) {
 			$out['caption_stroke_alt'] = (int) $item['stroke_alt'];
 		}
+		if ( array_key_exists( 'stroke_opacity', $item ) && $item['stroke_opacity'] !== null && $item['stroke_opacity'] !== '' ) {
+			$out['caption_stroke_opacity'] = max( 0, min( 100, (int) $item['stroke_opacity'] ) );
+		}
 		if ( ! empty( $item['stroke_color_alt'] ) ) {
 			$out['caption_stroke_color_alt'] = (string) $item['stroke_color_alt'];
+		}
+		if ( array_key_exists( 'stroke_opacity_alt', $item ) && $item['stroke_opacity_alt'] !== null && $item['stroke_opacity_alt'] !== '' ) {
+			$out['caption_stroke_opacity_alt'] = max( 0, min( 100, (int) $item['stroke_opacity_alt'] ) );
 		}
 		if ( array_key_exists( 'shadow_alt', $item ) && $item['shadow_alt'] !== null && $item['shadow_alt'] !== '' ) {
 			$out['caption_shadow_alt'] = (int) $item['shadow_alt'];
@@ -356,11 +699,19 @@ final class TextOverlay {
 		if ( ! $used_alt ) {
 			return $cfg;
 		}
+		// Width: only switch when alt is a positive thickness. 0 / empty = keep primary (or stroke-veil) width.
 		if ( array_key_exists( 'caption_stroke_alt', $cfg ) && $cfg['caption_stroke_alt'] !== null && $cfg['caption_stroke_alt'] !== '' ) {
-			$cfg['caption_stroke'] = max( 0, min( 20, (int) $cfg['caption_stroke_alt'] ) );
+			$alt_w = max( 0, min( \EasyMCP\ImageStudio\Domain\Layout\LayoutAdaptive::STROKE_WIDTH_MAX, (int) $cfg['caption_stroke_alt'] ) );
+			if ( $alt_w > 0 ) {
+				$cfg['caption_stroke'] = $alt_w;
+			}
 		}
 		if ( ! empty( $cfg['caption_stroke_color_alt'] ) ) {
 			$cfg['caption_stroke_color'] = (string) $cfg['caption_stroke_color_alt'];
+		}
+		// Opacity alt: only when explicitly provided (including 0).
+		if ( array_key_exists( 'caption_stroke_opacity_alt', $cfg ) && $cfg['caption_stroke_opacity_alt'] !== null && $cfg['caption_stroke_opacity_alt'] !== '' ) {
+			$cfg['caption_stroke_opacity'] = max( 0, min( 100, (int) $cfg['caption_stroke_opacity_alt'] ) );
 		}
 		$has_shadow_alt = false;
 		foreach ( [ 'caption_shadow_alt', 'caption_shadow_angle_alt', 'caption_shadow_blur_alt', 'caption_shadow_offset_alt' ] as $k ) {
@@ -399,21 +750,34 @@ final class TextOverlay {
 		$dec = LayoutAdaptive::decide_colors(
 			$sample,
 			[
-				'color'        => (string) ( $cfg['caption_color'] ?? '#ffffff' ),
-				'color_alt'    => (string) ( $cfg['caption_color_alt'] ?? '' ),
-				'bg'           => ! empty( $cfg['caption_bg'] ),
-				'bg_color'     => (string) ( $cfg['caption_bg_color'] ?? '#000000' ),
-				'bg_color_alt' => (string) ( $cfg['caption_bg_color_alt'] ?? '' ),
-				'bg_opacity'   => (int) ( $cfg['caption_bg_opacity'] ?? 55 ),
+				'color'              => (string) ( $cfg['caption_color'] ?? '#ffffff' ),
+				'color_alt'          => (string) ( $cfg['caption_color_alt'] ?? '' ),
+				'bg'                 => ! empty( $cfg['caption_bg'] ),
+				'bg_color'           => (string) ( $cfg['caption_bg_color'] ?? '#000000' ),
+				'bg_color_alt'       => (string) ( $cfg['caption_bg_color_alt'] ?? '' ),
+				'bg_opacity'         => (int) ( $cfg['caption_bg_opacity'] ?? 55 ),
+				'stroke'             => (int) ( $cfg['caption_stroke'] ?? 0 ),
+				'stroke_opacity'     => (int) ( $cfg['caption_stroke_opacity'] ?? 100 ),
+				'stroke_opacity_alt' => $cfg['caption_stroke_opacity_alt'] ?? '',
 			]
 		);
 		$cfg['caption_color'] = $dec['color'];
-		if ( $dec['bg'] ) {
+		$cfg = self::apply_alt_stroke_shadow( $cfg, ! empty( $dec['used_alt'] ) );
+		if ( ! empty( $dec['use_stroke'] ) ) {
+			// Stroke veil last: thickness ≥5px; alt color may apply, but width never drops below min / to 0.
+			$base_w = (int) ( $dec['stroke'] ?? $cfg['caption_stroke'] ?? 5 );
+			$cfg['caption_stroke'] = max(
+				\EasyMCP\ImageStudio\Domain\Layout\LayoutAdaptive::STROKE_WIDTH_MIN,
+				min( \EasyMCP\ImageStudio\Domain\Layout\LayoutAdaptive::STROKE_WIDTH_MAX, max( $base_w, (int) ( $cfg['caption_stroke'] ?? 0 ) ) )
+			);
+			if ( ! array_key_exists( 'caption_stroke_opacity_alt', $cfg ) || $cfg['caption_stroke_opacity_alt'] === null || $cfg['caption_stroke_opacity_alt'] === '' || empty( $dec['used_alt'] ) ) {
+				$cfg['caption_stroke_opacity'] = max( 0, min( 100, (int) ( $dec['stroke_opacity'] ?? $cfg['caption_stroke_opacity'] ?? 100 ) ) );
+			}
+		} elseif ( ! empty( $dec['bg'] ) ) {
 			$cfg['caption_bg']         = true;
 			$cfg['caption_bg_color']   = $dec['bg_color'];
 			$cfg['caption_bg_opacity'] = $dec['bg_opacity'];
 		}
-		$cfg = self::apply_alt_stroke_shadow( $cfg, ! empty( $dec['used_alt'] ) );
 		return $cfg;
 	}
 
@@ -438,21 +802,33 @@ final class TextOverlay {
 		$dec = LayoutAdaptive::decide_colors(
 			$sample,
 			[
-				'color'        => (string) ( $cfg['caption_color'] ?? '#ffffff' ),
-				'color_alt'    => (string) ( $cfg['caption_color_alt'] ?? '' ),
-				'bg'           => ! empty( $cfg['caption_bg'] ),
-				'bg_color'     => (string) ( $cfg['caption_bg_color'] ?? '#000000' ),
-				'bg_color_alt' => (string) ( $cfg['caption_bg_color_alt'] ?? '' ),
-				'bg_opacity'   => (int) ( $cfg['caption_bg_opacity'] ?? 55 ),
+				'color'              => (string) ( $cfg['caption_color'] ?? '#ffffff' ),
+				'color_alt'          => (string) ( $cfg['caption_color_alt'] ?? '' ),
+				'bg'                 => ! empty( $cfg['caption_bg'] ),
+				'bg_color'           => (string) ( $cfg['caption_bg_color'] ?? '#000000' ),
+				'bg_color_alt'       => (string) ( $cfg['caption_bg_color_alt'] ?? '' ),
+				'bg_opacity'         => (int) ( $cfg['caption_bg_opacity'] ?? 55 ),
+				'stroke'             => (int) ( $cfg['caption_stroke'] ?? 0 ),
+				'stroke_opacity'     => (int) ( $cfg['caption_stroke_opacity'] ?? 100 ),
+				'stroke_opacity_alt' => $cfg['caption_stroke_opacity_alt'] ?? '',
 			]
 		);
 		$cfg['caption_color'] = $dec['color'];
-		if ( $dec['bg'] ) {
+		$cfg = self::apply_alt_stroke_shadow( $cfg, ! empty( $dec['used_alt'] ) );
+		if ( ! empty( $dec['use_stroke'] ) ) {
+			$base_w = (int) ( $dec['stroke'] ?? $cfg['caption_stroke'] ?? 5 );
+			$cfg['caption_stroke'] = max(
+				\EasyMCP\ImageStudio\Domain\Layout\LayoutAdaptive::STROKE_WIDTH_MIN,
+				min( \EasyMCP\ImageStudio\Domain\Layout\LayoutAdaptive::STROKE_WIDTH_MAX, max( $base_w, (int) ( $cfg['caption_stroke'] ?? 0 ) ) )
+			);
+			if ( ! array_key_exists( 'caption_stroke_opacity_alt', $cfg ) || $cfg['caption_stroke_opacity_alt'] === null || $cfg['caption_stroke_opacity_alt'] === '' || empty( $dec['used_alt'] ) ) {
+				$cfg['caption_stroke_opacity'] = max( 0, min( 100, (int) ( $dec['stroke_opacity'] ?? $cfg['caption_stroke_opacity'] ?? 100 ) ) );
+			}
+		} elseif ( ! empty( $dec['bg'] ) ) {
 			$cfg['caption_bg']         = true;
 			$cfg['caption_bg_color']   = $dec['bg_color'];
 			$cfg['caption_bg_opacity'] = $dec['bg_opacity'];
 		}
-		$cfg = self::apply_alt_stroke_shadow( $cfg, ! empty( $dec['used_alt'] ) );
 		return $cfg;
 	}
 
@@ -595,6 +971,7 @@ final class TextOverlay {
 	private static function annotate_gd_one( $im, array $opts ): void {
 		$cfg  = self::apply_adaptive_gd( $im, $opts );
 		$cfg  = self::scale_cfg_for_host( $cfg, imagesx( $im ), imagesy( $im ) );
+		$cfg  = self::bake_float_offset( $cfg );
 		$text = self::utf8( (string) ( $cfg['caption_text'] ?? '' ) );
 		if ( $text === '' ) {
 			return;
@@ -602,12 +979,53 @@ final class TextOverlay {
 		$bold      = ! empty( $cfg['caption_bold'] );
 		$italic    = ! empty( $cfg['caption_italic'] );
 		$underline = ! empty( $cfg['caption_underline'] );
-		$custom    = (string) $cfg['caption_font_custom'];
-		$font      = FontResolver::path( (string) $cfg['caption_font'], $bold, $italic, $custom );
+		$custom    = (string) ( $cfg['caption_font_custom'] ?? '' );
+		$font_key  = (string) ( $cfg['caption_font'] ?? 'sans' );
+		$font      = FontResolver::path( $font_key, $bold, $italic, $custom );
 		$falls     = FontResolver::fallbacks( $font );
-		$fake      = $bold && ( (string) $cfg['caption_font'] === 'custom' || $custom !== '' );
+		// Fake bold when a real bold face is missing (custom file, or bold path == regular path).
+		$fake = false;
+		if ( $bold ) {
+			if ( $font_key === 'custom' || $custom !== '' ) {
+				$fake = true;
+			} else {
+				try {
+					$regular = FontResolver::path( $font_key, false, $italic, $custom );
+					$fake    = ( $regular === $font );
+				} catch ( \Throwable $e ) {
+					$fake = true;
+				}
+			}
+		}
 		$stroke  = (int) $cfg['caption_stroke'];
+		$text_len = function_exists( 'mb_strlen' ) ? (int) mb_strlen( $text, 'UTF-8' ) : strlen( $text );
+		self::debug(
+			'gd_one prepare',
+			[
+				'font_key'  => $font_key,
+				'font'      => $font,
+				'falls'     => count( $falls ),
+				'bold'      => $bold,
+				'fake_bold' => $fake,
+				'stroke'    => $stroke,
+				'text_len'  => $text_len,
+				'text_preview' => function_exists( 'mb_substr' ) ? mb_substr( $text, 0, 80, 'UTF-8' ) : substr( $text, 0, 80 ),
+				'shadow'    => (int) ( $cfg['caption_shadow'] ?? 0 ),
+				'host'      => imagesx( $im ) . 'x' . imagesy( $im ),
+			]
+		);
+		$fit_t0  = microtime( true );
 		$fit     = self::fit_text_box( imagesx( $im ), imagesy( $im ), $cfg, $text );
+		self::debug(
+			'gd_one fit',
+			[
+				'ms'         => (int) round( ( microtime( true ) - $fit_t0 ) * 1000 ),
+				'size'       => $fit['size'] ?? null,
+				'max_w'      => $fit['max_w'] ?? null,
+				'line_limit' => $fit['line_limit'] ?? null,
+				'expand'     => ! empty( $fit['expand'] ),
+			]
+		);
 		$size    = $fit['size'];
 		$text    = $fit['text'];
 		$origin  = self::origin( imagesx( $im ), imagesy( $im ), $cfg );
@@ -725,8 +1143,18 @@ final class TextOverlay {
 			imagedestroy( $sh_layer );
 		}
 
-		$fill = self::gd_color_alpha( $layer, (string) $cfg['caption_color'], $text_op );
-		$edge = $stroke > 0 ? self::gd_color_alpha( $layer, (string) $cfg['caption_stroke_color'], $text_op ) : 0;
+		$use_fill_gd = $fake && $text_op < 100;
+		$fill_gd     = null;
+		if ( $use_fill_gd ) {
+			$fill_gd = imagecreatetruecolor( $bw, $bh );
+			imagealphablending( $fill_gd, false );
+			imagesavealpha( $fill_gd, true );
+			imagefilledrectangle( $fill_gd, 0, 0, $bw, $bh, imagecolorallocatealpha( $fill_gd, 0, 0, 0, 127 ) );
+			imagealphablending( $fill_gd, true );
+		}
+		$fill = self::gd_color_alpha( $use_fill_gd ? $fill_gd : $layer, (string) $cfg['caption_color'], $use_fill_gd ? 100 : $text_op );
+		$stroke_op = max( 0, min( 100, (int) ( $cfg['caption_stroke_opacity'] ?? 100 ) ) );
+		$edge = $stroke > 0 ? self::gd_color_alpha( $layer, (string) $cfg['caption_stroke_color'], $stroke_op ) : 0;
 		foreach ( $lines as $i => $line ) {
 			$x0   = ( isset( $layout['line_x'][ $i ] ) ? (int) $layout['line_x'][ $i ] : (int) $layout['left'] ) + $ox;
 			$x    = $x0;
@@ -734,25 +1162,38 @@ final class TextOverlay {
 			$runs = self::font_runs( $missing, $font, $falls, $line );
 			foreach ( $runs as $run ) {
 				if ( $stroke > 0 ) {
-					for ( $sx = -$stroke; $sx <= $stroke; $sx++ ) {
-						for ( $sy = -$stroke; $sy <= $stroke; $sy++ ) {
+					// Outer ring ≈ authored stroke (fill covers center); radius = stroke (full outer).
+					$rad = max( 1, $stroke );
+					for ( $sx = -$rad; $sx <= $rad; $sx++ ) {
+						for ( $sy = -$rad; $sy <= $rad; $sy++ ) {
 							if ( $sx === 0 && $sy === 0 ) {
+								continue;
+							}
+							// Only the outer ring (approx), skip interior of thick stroke for speed.
+							if ( abs( $sx ) < $rad && abs( $sy ) < $rad && ( $sx * $sx + $sy * $sy ) < ( $rad - 0.5 ) * ( $rad - 0.5 ) ) {
 								continue;
 							}
 							imagettftext( $layer, $size, 0, $x + $sx, $y + $sy, $edge, $run['font'], $run['text'] );
 						}
 					}
 				}
+				$target = $use_fill_gd ? $fill_gd : $layer;
 				foreach ( $shift as $d ) {
-					imagettftext( $layer, $size, 0, $x + $d[0], $y + $d[1], $fill, $run['font'], $run['text'] );
+					imagettftext( $target, $size, 0, $x + $d[0], $y + $d[1], $fill, $run['font'], $run['text'] );
 				}
 				$bb = imagettfbbox( $size, 0, $run['font'], $run['text'] === '' ? ' ' : $run['text'] );
 				$w  = is_array( $bb ) ? (int) ceil( max( $bb[2], $bb[4] ) - min( $bb[0], $bb[6] ) ) : 0;
 				$x += max( 0, $w ) + ( $fake ? $shift[ count( $shift ) - 1 ][0] : 0 );
 			}
 			if ( $underline ) {
-				self::gd_underline( $layer, $x0, $x, $y, $size, $fill );
+				self::gd_underline( $use_fill_gd ? $fill_gd : $layer, $x0, $x, $y, $size, $fill );
 			}
+		}
+		if ( $use_fill_gd && $fill_gd ) {
+			if ( $text_op > 0 ) {
+				imagecopymerge( $layer, $fill_gd, 0, 0, 0, 0, $bw, $bh, $text_op );
+			}
+			imagedestroy( $fill_gd );
 		}
 
 		if ( abs( $rot ) > 0.01 && abs( $rot - 360.0 ) > 0.01 ) {
@@ -1338,6 +1779,47 @@ final class TextOverlay {
 		return $layout;
 	}
 
+	/**
+	 * Roll float offset once per zone render so text, background and effects share the same shift.
+	 * Subsequent origin() calls reuse _float_dx/_float_dy instead of re-rolling.
+	 *
+	 * @param array<string, mixed> $cfg
+	 * @return array<string, mixed>
+	 */
+	private static function bake_float_offset( array $cfg ): array {
+		if ( empty( $cfg['caption_float_pos'] ) ) {
+			return $cfg;
+		}
+		if ( array_key_exists( '_float_dx', $cfg ) && array_key_exists( '_float_dy', $cfg ) ) {
+			return $cfg;
+		}
+		$xmin = (int) ( $cfg['caption_float_x_min'] ?? 0 );
+		$xmax = (int) ( $cfg['caption_float_x_max'] ?? 0 );
+		$ymin = (int) ( $cfg['caption_float_y_min'] ?? 0 );
+		$ymax = (int) ( $cfg['caption_float_y_max'] ?? 0 );
+		if ( $xmin > $xmax ) {
+			$t = $xmin;
+			$xmin = $xmax;
+			$xmax = $t;
+		}
+		if ( $ymin > $ymax ) {
+			$t = $ymin;
+			$ymin = $ymax;
+			$ymax = $t;
+		}
+		$dx = 0;
+		$dy = 0;
+		try {
+			$dx = random_int( $xmin, $xmax );
+			$dy = random_int( $ymin, $ymax );
+		} catch ( \Throwable $e ) {
+			// ignore RNG failure
+		}
+		$cfg['_float_dx'] = $dx;
+		$cfg['_float_dy'] = $dy;
+		return $cfg;
+	}
+
 	private static function origin( int $w, int $h, array $cfg ): array {
 		$mode = (string) ( $cfg['caption_mode'] ?? 'relative' );
 		$left = (float) ( $cfg['caption_left'] ?? 4 );
@@ -1355,6 +1837,33 @@ final class TextOverlay {
 			$top  = max( 0.0, min( 100.0, $top ) );
 			$x = (int) round( $w * ( $left / 100.0 ) );
 			$y = (int) round( $h * ( $top / 100.0 ) );
+		}
+		// Optional random float (px): baked once per zone so text + bg + effects move together.
+		if ( array_key_exists( '_float_dx', $cfg ) || array_key_exists( '_float_dy', $cfg ) ) {
+			$x += (int) ( $cfg['_float_dx'] ?? 0 );
+			$y += (int) ( $cfg['_float_dy'] ?? 0 );
+		} elseif ( ! empty( $cfg['caption_float_pos'] ) ) {
+			// Fallback if caller skipped bake_float_offset (should not happen in normal path).
+			$xmin = (int) ( $cfg['caption_float_x_min'] ?? 0 );
+			$xmax = (int) ( $cfg['caption_float_x_max'] ?? 0 );
+			$ymin = (int) ( $cfg['caption_float_y_min'] ?? 0 );
+			$ymax = (int) ( $cfg['caption_float_y_max'] ?? 0 );
+			if ( $xmin > $xmax ) {
+				$t = $xmin;
+				$xmin = $xmax;
+				$xmax = $t;
+			}
+			if ( $ymin > $ymax ) {
+				$t = $ymin;
+				$ymin = $ymax;
+				$ymax = $t;
+			}
+			try {
+				$x += random_int( $xmin, $xmax );
+				$y += random_int( $ymin, $ymax );
+			} catch ( \Throwable $e ) {
+				// ignore RNG failure
+			}
 		}
 		// Keep at least a few px inside the frame so tiny text is not fully clipped.
 		$x = max( 0, min( max( 0, $w - 4 ), $x ) );

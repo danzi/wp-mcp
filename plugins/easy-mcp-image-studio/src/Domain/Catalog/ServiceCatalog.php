@@ -67,6 +67,9 @@ final class ServiceCatalog {
 			'color_amount'       => 6,
 			'highlights_amount'  => 5,
 			'history_limit'      => 50,
+			// Caption stroke engine (Imagick): native up to threshold, then chosen thick method.
+			'stroke_native_max'   => 11,
+			'stroke_thick_method' => 'native', // native | morphology | ring
 		];
 	}
 

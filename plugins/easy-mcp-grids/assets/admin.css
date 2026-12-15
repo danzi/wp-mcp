@@ -93,6 +93,10 @@ body.emg-admin .emg-sheet {
 }
 
 .emg-debug {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 12px;
 	font-weight: 600;
 	color: #50575e;
 }
@@ -108,7 +112,7 @@ body.emg-admin .emg-sheet {
 	border: 1px solid #dcdcde;
 	border-radius: 4px;
 	background: #fff;
-	overflow: auto;
+	overflow: hidden;
 	max-height: calc(100vh - 96px);
 }
 
@@ -129,29 +133,8 @@ body.emg-admin .emg-sheet {
 	border-top: 1px solid #dcdcde;
 }
 
-.emg-opsbar.is-fixed,
-.emg-cellbar.is-fixed {
-	position: sticky;
-	z-index: 40;
-	background: #fff;
-	margin: 0 -12px;
-	padding-left: 12px;
-	padding-right: 12px;
-	box-shadow: 0 1px 0 #dcdcde;
-}
-
-.emg-cellbar.is-fixed {
-	z-index: 39;
-}
-
-.emg-fix {
-	margin-left: 4px;
-	color: #50575e;
-	font-size: 12px;
-}
-
 .emg-bar-label {
-	min-width: 52px;
+	flex: 0 0 auto;
 	font-weight: 700;
 	color: #50575e;
 	text-transform: uppercase;
@@ -161,6 +144,27 @@ body.emg-admin .emg-sheet {
 
 .emg-toolbar-gap {
 	flex: 1;
+}
+
+.emg-zoom {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: 0 0 auto;
+}
+
+#emg-esc {
+	flex: 0 0 auto;
+	margin-left: auto;
+}
+
+.emg-zoom-label {
+	min-width: 40px;
+	text-align: center;
+	font-size: 12px;
+	font-weight: 600;
+	color: #50575e;
+	font-variant-numeric: tabular-nums;
 }
 
 .emg-io {
@@ -210,24 +214,66 @@ body.emg-admin .emg-sheet {
 	font-weight: 600;
 }
 
-.emg-saved {
-	padding: 2px 8px;
-	border-radius: 3px;
-	background: #edfaef;
-	color: #1e7e34;
+#emg-save {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 72px;
 }
 
-.emg-saved.is-dirty {
-	background: #fcf0f1;
-	color: #b32d2e;
+#emg-save .emg-save__unsaved {
+	position: absolute;
+	left: 50%;
+	bottom: 1px;
+	transform: translateX(-50%);
+	font-size: 8px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	line-height: 1;
+	color: #ffd978;
+	pointer-events: none;
+	visibility: hidden;
+}
+
+#emg-save.emg-save-needs-attention {
+	box-shadow: 0 0 0 1px #dba617;
+}
+
+#emg-save.emg-save-needs-attention .emg-save__unsaved {
+	visibility: visible;
 }
 
 .emg-palette {
-	display: inline-flex;
-	flex-wrap: wrap;
+	display: flex;
+	flex-wrap: nowrap;
 	gap: 4px;
 	align-items: center;
-	min-height: 22px;
+	width: calc(18px * 4 + 4px * 3);
+	max-width: calc(18px * 4 + 4px * 3);
+	height: 22px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	flex: 0 0 auto;
+	scrollbar-width: thin;
+	touch-action: pan-x;
+	-webkit-overflow-scrolling: touch;
+	overscroll-behavior-x: contain;
+	cursor: grab;
+	user-select: none;
+}
+
+.emg-palette.is-swiping {
+	cursor: grabbing;
+}
+
+.emg-palette::-webkit-scrollbar {
+	height: 4px;
+}
+
+.emg-palette::-webkit-scrollbar-thumb {
+	background: #c3c4c7;
+	border-radius: 2px;
 }
 
 .emg-color-swatch {
@@ -365,6 +411,7 @@ body.emg-admin .emg-sheet {
 }
 
 .emg-swatch {
+	flex: 0 0 18px;
 	width: 18px;
 	height: 18px;
 	padding: 0;
@@ -434,11 +481,12 @@ body.emg-admin .emg-sheet {
 }
 
 .emg-sheet-wrap {
-	overflow: visible;
-	flex: 0 0 auto;
-	min-height: 420px;
+	overflow: auto;
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
 	border: 1px solid #dcdcde;
-	background: #f6f7f7;
+	background: #fff;
 	overscroll-behavior-x: none;
 }
 
@@ -464,10 +512,12 @@ body.emg-admin .emg-sheet {
 
 .emg-sheet thead th {
 	position: sticky;
-	top: var(--emg-thead-top, 0px);
+	top: 0;
+	left: auto;
 	z-index: 2;
 	background: #f0f0f1;
 	font-weight: 600;
+	box-shadow: 0 1px 0 #dcdcde;
 }
 
 .emg-sheet .emg-row-num {
@@ -482,6 +532,7 @@ body.emg-admin .emg-sheet {
 	font-variant-numeric: tabular-nums;
 	user-select: none;
 	cursor: pointer;
+	box-shadow: 1px 0 0 #dcdcde;
 }
 
 .emg-sheet .emg-row-num button {
@@ -519,33 +570,58 @@ body.emg-admin .emg-sheet {
 }
 
 .emg-sheet thead .emg-row-num {
-	z-index: 3;
+	z-index: 4;
+	left: 0;
+	top: 0;
+	box-shadow: 1px 1px 0 #dcdcde;
 }
 
 .emg-colhead {
 	display: flex;
 	align-items: center;
-	flex-wrap: wrap;
-	gap: 0;
-	padding: 4px 8px 4px 2px;
+	flex-wrap: nowrap;
+	gap: 2px;
+	padding: 2px 8px 2px 2px;
 	min-width: 0;
 }
 
-.emg-col-gear {
+.emg-colhead-tools {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
 	flex: 0 0 16px;
+	gap: 0;
+	line-height: 0;
+}
+
+.emg-col-pick,
+.emg-col-gear {
+	flex: 0 0 auto;
 	width: 16px;
-	height: 16px;
 	margin: 0;
 	padding: 0;
 	border: 0;
 	background: transparent;
 	color: #787c82;
-	font-size: 14px;
-	line-height: 16px;
 	cursor: pointer;
 	border-radius: 2px;
 }
 
+.emg-col-pick {
+	height: 12px;
+	font-size: 12px;
+	line-height: 12px;
+}
+
+.emg-col-gear {
+	height: 16px;
+	font-size: 14px;
+	line-height: 16px;
+}
+
+.emg-col-pick:hover,
+.emg-col-pick:focus,
 .emg-col-gear:hover,
 .emg-col-gear:focus,
 .emg-col-gear.is-on {
@@ -644,6 +720,19 @@ body.emg-admin .emg-sheet {
 	box-shadow: none;
 	background: transparent;
 	font-size: 13px;
+}
+
+.emg-cell:not(.is-edit):not([type="checkbox"]) {
+	caret-color: transparent;
+	user-select: none;
+	cursor: default;
+}
+
+.emg-cell.is-edit:not([type="checkbox"]) {
+	caret-color: auto;
+	user-select: text;
+	cursor: text;
+	background: #fff;
 }
 
 .emg-cell:focus:not([type="checkbox"]) {

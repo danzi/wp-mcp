@@ -3,8 +3,12 @@
   const apiRoot = String(root.root || "");
   const nonce = String(root.nonce || "");
   const PALETTE_KEY = "emg_palette";
-  const FIX_TABLE_KEY = "emg_fix_table";
-  const FIX_STYLE_KEY = "emg_fix_style";
+  const LAST_GRID_KEY = "emg_last_grid_id";
+  const ZOOM_KEY = "emg_sheet_zoom";
+  const ZOOM_MIN = 0.6;
+  const ZOOM_MAX = 1.8;
+  const ZOOM_STEP = 0.1;
+  let sheetZoom = 1;
   let grids = [];
   let sheet = null;
   let activeId = 0;
@@ -15,6 +19,7 @@
   let anchorRowId = 0;
   let selectMode = "cell";
   let pointerSelecting = false;
+  let cellEdit = null;
   let resizing = null;
   let history = [];
   let histIndex = -1;
@@ -133,11 +138,12 @@
     const dirty = isDirty();
     const save = $("emg-save");
     const label = $("emg-saved-label");
-    if (save) save.disabled = !sheet || !dirty;
-    if (label) {
-      label.classList.toggle("is-dirty", dirty);
-      label.textContent = dirty ? "Unsaved" : "Saved";
+    if (save) {
+      save.disabled = !sheet || !dirty;
+      save.classList.toggle("emg-save-needs-attention", !!dirty);
+      save.title = dirty ? "Unsaved changes" : "";
     }
+    if (label) label.setAttribute("aria-hidden", dirty ? "false" : "true");
     const undoBtn = $("emg-undo");
     const redoBtn = $("emg-redo");
     if (undoBtn) undoBtn.disabled = !sheet || histIndex <= 0;
@@ -233,6 +239,60 @@
       });
       node.appendChild(btn);
     });
+  }
+
+  function bindPaletteSwipe() {
+    const node = $("emg-palette");
+    if (!node || node.dataset.swipeBound === "1") return;
+    node.dataset.swipeBound = "1";
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startScroll = 0;
+    node.addEventListener("pointerdown", function (ev) {
+      if (ev.button && ev.button !== 0) return;
+      dragging = true;
+      moved = false;
+      startX = ev.clientX;
+      startScroll = node.scrollLeft;
+      node.classList.add("is-swiping");
+      try {
+        node.setPointerCapture(ev.pointerId);
+      } catch (e) {}
+    });
+    node.addEventListener("pointermove", function (ev) {
+      if (!dragging) return;
+      const dx = ev.clientX - startX;
+      if (Math.abs(dx) > 3) moved = true;
+      node.scrollLeft = startScroll - dx;
+    });
+    function endDrag() {
+      dragging = false;
+      node.classList.remove("is-swiping");
+    }
+    node.addEventListener("pointerup", endDrag);
+    node.addEventListener("pointercancel", endDrag);
+    node.addEventListener(
+      "click",
+      function (ev) {
+        if (!moved) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        moved = false;
+      },
+      true
+    );
+    node.addEventListener(
+      "wheel",
+      function (ev) {
+        if (node.scrollWidth <= node.clientWidth) return;
+        const delta = ev.deltaX !== 0 ? ev.deltaX : ev.deltaY;
+        if (!delta) return;
+        ev.preventDefault();
+        node.scrollLeft += delta;
+      },
+      { passive: false }
+    );
   }
 
   function cellOf(row, key) {
@@ -358,6 +418,21 @@
     return (sheet.columns || []).every(function (col) {
       return !!selectedCells[cellSelKey(row.id, col.key)];
     });
+  }
+
+  function selectWholeColumn(col) {
+    if (!sheet || !col) return;
+    const vis = visibleRows();
+    clearSelection();
+    vis.forEach(function (row) {
+      markCell(row.id, col.key, true);
+      selectedRows[row.id] = true;
+    });
+    const first = vis[0] || sheet.rows[0];
+    selected = { rowId: first ? first.id : 0, key: col.key };
+    anchor = { rowId: selected.rowId, key: col.key };
+    anchorRowId = selected.rowId;
+    selectMode = "cells";
   }
 
   function selectWholeRow(row) {
@@ -492,10 +567,51 @@
 
   function inCopyField(node) {
     if (!node) return true;
-    if (node.id === "emg-rename" || node.id === "emg-new-name" || node.id === "emg-filter-val") return true;
-    if (node.closest && node.closest(".emg-side")) return true;
-    if (node.closest && node.closest(".emg-page")) return false;
+    if (cellEdit && cellEdit.input && node === cellEdit.input) return true;
+    if (node.classList && node.classList.contains("emg-cell") && node.classList.contains("is-edit")) return true;
+    if (node.closest && node.closest("#emg-sheet")) {
+      return !!(cellEdit && cellEdit.input === node);
+    }
     return true;
+  }
+
+  function hasOsTextSelection() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) return false;
+    return String(sel).replace(/\s+/g, "").length > 0;
+  }
+
+  function clearGridSelection() {
+    endCellEdit(true);
+    clearSelection();
+    selected = { rowId: 0, key: "" };
+    anchor = { rowId: 0, key: "" };
+    anchorRowId = 0;
+    selectMode = "cell";
+    enableStyle(false);
+    paintSelection();
+  }
+
+  function clampSheetZoom(n) {
+    let z = Math.round(Number(n) * 10) / 10;
+    if (z < ZOOM_MIN) z = ZOOM_MIN;
+    if (z > ZOOM_MAX) z = ZOOM_MAX;
+    return z;
+  }
+
+  function applySheetZoom() {
+    const table = $("emg-sheet");
+    const label = $("emg-zoom-label");
+    if (table) table.style.zoom = String(sheetZoom);
+    if (label) label.textContent = Math.round(sheetZoom * 100) + "%";
+    try {
+      window.localStorage.setItem(ZOOM_KEY, String(sheetZoom));
+    } catch (e) {}
+  }
+
+  function setSheetZoom(n) {
+    sheetZoom = clampSheetZoom(n);
+    applySheetZoom();
   }
 
   function selectionMatrix() {
@@ -716,6 +832,9 @@
       "emg-filter-val",
       "emg-filter-clear",
       "emg-paint",
+      "emg-esc",
+      "emg-zoom-in",
+      "emg-zoom-out",
     ].forEach(function (id) {
       const node = $(id);
       if (node) node.disabled = !on;
@@ -729,30 +848,6 @@
       const node = $(id);
       if (node) node.disabled = !on;
     });
-  }
-
-  function syncFixBars() {
-    const ops = $("emg-opsbar");
-    const cell = $("emg-cellbar");
-    const main = document.querySelector(".emg-main");
-    const tableOn = $("emg-fix-table") ? $("emg-fix-table").checked : false;
-    const styleOn = $("emg-fix-style") ? $("emg-fix-style").checked : false;
-    if (ops) {
-      ops.classList.toggle("is-fixed", tableOn);
-      ops.style.top = tableOn ? "0px" : "";
-    }
-    let head = 0;
-    if (tableOn && ops) head += ops.offsetHeight;
-    if (cell) {
-      cell.classList.toggle("is-fixed", styleOn);
-      cell.style.top = styleOn ? head + "px" : "";
-      if (styleOn) head += cell.offsetHeight;
-    }
-    if (main) main.style.setProperty("--emg-thead-top", head + "px");
-    try {
-      window.localStorage.setItem(FIX_TABLE_KEY, tableOn ? "1" : "0");
-      window.localStorage.setItem(FIX_STYLE_KEY, styleOn ? "1" : "0");
-    } catch (e) {}
   }
 
   function syncRowButtons() {
@@ -783,6 +878,7 @@
   }
 
   function renderSheet() {
+    endCellEdit(true);
     const table = $("emg-sheet");
     const empty = $("emg-empty");
     if (!table) return;
@@ -816,6 +912,7 @@
     });
     applyFilterView();
     paintSelection();
+    applySheetZoom();
   }
 
   function colWidth(col) {
@@ -843,6 +940,33 @@
     th.style.maxWidth = w;
     const wrap = document.createElement("div");
     wrap.className = "emg-colhead";
+    const tools = document.createElement("div");
+    tools.className = "emg-colhead-tools";
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "emg-col-pick dashicons dashicons-arrow-down-alt2";
+    pick.title = "Select column — Ctrl/⌘+C to copy, Ctrl/⌘+V to paste";
+    pick.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      endCellEdit(true);
+      selectWholeColumn(col);
+      enableStyle(Object.keys(selectedCells).length > 0);
+      syncStyleFromSelection();
+      paintSelection();
+      const first = visibleRows()[0];
+      if (first) {
+        const tr = document.querySelector('#emg-sheet tbody tr[data-row-id="' + first.id + '"]');
+        const inp = tr ? tr.querySelector('.emg-cell[data-key="' + col.key + '"]') : null;
+        if (inp) {
+          pointerSelecting = true;
+          inp.focus();
+          window.setTimeout(function () {
+            pointerSelecting = false;
+          }, 0);
+        }
+      }
+    });
     const gear = document.createElement("button");
     gear.type = "button";
     gear.className = "emg-col-gear dashicons dashicons-admin-generic";
@@ -856,6 +980,8 @@
       }
       openColPop(gear, col, idx);
     });
+    tools.appendChild(pick);
+    tools.appendChild(gear);
     const title = document.createElement("input");
     title.type = "text";
     title.value = col.title;
@@ -867,7 +993,7 @@
       const name = $("emg-col-pop-name");
       if (name && colPopIdx === idx) name.textContent = col.title;
     });
-    wrap.appendChild(gear);
+    wrap.appendChild(tools);
     wrap.appendChild(title);
     th.appendChild(wrap);
     const grip = document.createElement("span");
@@ -984,6 +1110,7 @@
         input.value = cell.v;
       }
       applyLook(input, cell);
+      if (col.type !== "bool") input.readOnly = true;
       input.addEventListener("mousedown", function (ev) {
         pointerSelecting = true;
         if (paintOn) {
@@ -994,16 +1121,35 @@
           applyPaintCells(items);
           return;
         }
+        const editingThis = cellEdit && cellEdit.input === input;
+        if (col.type !== "bool" && !editingThis) {
+          ev.preventDefault();
+          if (cellEdit) endCellEdit(true);
+          onCellPointer(row, col.key, ev);
+          input.focus();
+          return;
+        }
         onCellPointer(row, col.key, ev);
+      });
+      input.addEventListener("dblclick", function (ev) {
+        if (paintOn || col.type === "bool") return;
+        ev.preventDefault();
+        startCellEdit(row, col, input);
       });
       input.addEventListener("focus", function () {
         if (paintOn || pointerSelecting) return;
+        if (cellEdit && cellEdit.input === input) return;
+        if (selectedCells[cellSelKey(row.id, col.key)] && Object.keys(selectedCells).length > 1) return;
         selectSingleCell(row, col.key);
         syncStyleBar(cellOf(row, col.key));
         enableStyle(true);
         paintSelection();
       });
+      input.addEventListener("blur", function () {
+        if (cellEdit && cellEdit.input === input) endCellEdit(true);
+      });
       input.addEventListener("change", function () {
+        if (cellEdit && cellEdit.input === input) return;
         const val = col.type === "bool" ? (input.checked ? "1" : "0") : input.value;
         commit(function () {
           setCell(row, col.key, { v: val });
@@ -1011,12 +1157,19 @@
         applyFilterView();
       });
       input.addEventListener("keydown", function (ev) {
+        if (ev.key === "F2" && col.type !== "bool" && !(cellEdit && cellEdit.input === input)) {
+          ev.preventDefault();
+          startCellEdit(row, col, input);
+          return;
+        }
         if (ev.key === "Enter") {
           ev.preventDefault();
+          if (cellEdit && cellEdit.input === input) endCellEdit(true);
           focusOffset(input, 1, 0);
         }
         if (ev.key === "Tab") {
           ev.preventDefault();
+          if (cellEdit && cellEdit.input === input) endCellEdit(true);
           focusOffset(input, 0, ev.shiftKey ? -1 : 1);
         }
       });
@@ -1039,6 +1192,35 @@
       return vis.slice(start, end + 1);
     }
     return [row];
+  }
+
+  function endCellEdit(save) {
+    if (!cellEdit) return;
+    const ed = cellEdit;
+    cellEdit = null;
+    ed.input.readOnly = true;
+    ed.input.classList.remove("is-edit");
+    if (save === false) {
+      ed.input.value = ed.orig;
+      return;
+    }
+    if (ed.input.value !== ed.orig) {
+      commit(function () {
+        setCell(ed.row, ed.key, { v: ed.input.value });
+      });
+      applyFilterView();
+    }
+  }
+
+  function startCellEdit(row, col, input) {
+    if (!input || (col && col.type === "bool") || input.type === "checkbox") return;
+    if (cellEdit && cellEdit.input === input) return;
+    endCellEdit(true);
+    cellEdit = { input: input, row: row, key: col.key, orig: input.value };
+    input.readOnly = false;
+    input.classList.add("is-edit");
+    input.focus();
+    input.select();
   }
 
   function onCellPointer(row, key, ev) {
@@ -1486,11 +1668,37 @@
     });
   }
 
+  function rememberGrid(id) {
+    try {
+      if (id) window.localStorage.setItem(LAST_GRID_KEY, String(id));
+      else window.localStorage.removeItem(LAST_GRID_KEY);
+    } catch (e) {}
+  }
+
+  function lastGridId() {
+    try {
+      const raw = window.localStorage.getItem(LAST_GRID_KEY);
+      const n = Number(raw);
+      return n > 0 ? n : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function forgetGrid(id) {
+    try {
+      if (Number(window.localStorage.getItem(LAST_GRID_KEY)) === Number(id)) {
+        window.localStorage.removeItem(LAST_GRID_KEY);
+      }
+    } catch (e) {}
+  }
+
   function openGrid(id) {
     return request("grids/get", "POST", { grid_id: id, limit: 2000 })
       .then(function (res) {
         sheet = res;
         activeId = res.grid.id;
+        rememberGrid(activeId);
         selected = { rowId: 0, key: "" };
         selectedRows = {};
         selectedCells = {};
@@ -1594,6 +1802,7 @@
     if (!window.confirm("Delete this grid?")) return;
     request("grids/delete", "POST", { grid_id: sheet.grid.id })
       .then(function () {
+        forgetGrid(sheet.grid.id);
         sheet = null;
         activeId = 0;
         history = [];
@@ -1602,6 +1811,7 @@
       })
       .then(function (list) {
         if (list.length) return openGrid(list[0].id);
+        rememberGrid(0);
         renderSheet();
         syncHistoryUi();
         status("Grid deleted.", "ok");
@@ -1835,7 +2045,7 @@
   });
 
   document.addEventListener("copy", function (ev) {
-    if (!sheet || inCopyField(ev.target)) return;
+    if (!sheet || inCopyField(ev.target) || hasOsTextSelection()) return;
     const matrix = selectionMatrix();
     if (!matrix) return;
     clip = matrix;
@@ -1845,7 +2055,7 @@
   });
 
   document.addEventListener("cut", function (ev) {
-    if (!sheet || inCopyField(ev.target)) return;
+    if (!sheet || inCopyField(ev.target) || hasOsTextSelection()) return;
     const matrix = selectionMatrix();
     if (!matrix) return;
     clip = matrix;
@@ -1920,10 +2130,27 @@
       ev.preventDefault();
       redo();
     }
+    if (ev.key === "F2" && sheet && selected.rowId && selected.key && !cellEdit) {
+      const tr = document.querySelector('#emg-sheet tbody tr[data-row-id="' + selected.rowId + '"]');
+      const inp = tr ? tr.querySelector('.emg-cell[data-key="' + selected.key + '"]') : null;
+      const col = sheet.columns.find(function (c) {
+        return c.key === selected.key;
+      });
+      const row = sheet.rows.find(function (r) {
+        return r.id === selected.rowId;
+      });
+      if (inp && row && col && col.type !== "bool") {
+        ev.preventDefault();
+        startCellEdit(row, col, inp);
+        return;
+      }
+    }
     if (ev.key === "Escape") {
+      ev.preventDefault();
       if (paintOn) setPaint(false, false);
       closeColPop();
       closeColorPop();
+      clearGridSelection();
     }
   });
 
@@ -1936,8 +2163,8 @@
         ev.preventDefault();
         const wrap = $("emg-sheet-wrap");
         const main = document.querySelector(".emg-main");
-        let el = main && main.contains(ev.target) ? main : null;
-        if (!el) el = wrap && wrap.contains(ev.target) ? wrap : null;
+        let el = wrap && wrap.contains(ev.target) ? wrap : null;
+        if (!el) el = main && main.contains(ev.target) ? main : null;
         if (!el) {
           let node = ev.target;
           while (node && node !== document.body && node !== document.documentElement) {
@@ -1981,21 +2208,47 @@
     })
     .catch(function () {});
 
-  on("emg-fix-table", "change", syncFixBars);
-  on("emg-fix-style", "change", syncFixBars);
+  on("emg-esc", "click", function () {
+    clearGridSelection();
+  });
+  on("emg-zoom-in", "click", function () {
+    setSheetZoom(sheetZoom + ZOOM_STEP);
+  });
+  on("emg-zoom-out", "click", function () {
+    setSheetZoom(sheetZoom - ZOOM_STEP);
+  });
+  const sheetWrapZoom = $("emg-sheet-wrap");
+  if (sheetWrapZoom) {
+    sheetWrapZoom.addEventListener(
+      "wheel",
+      function (ev) {
+        if (!(ev.ctrlKey || ev.metaKey)) return;
+        ev.preventDefault();
+        setSheetZoom(sheetZoom + (ev.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP));
+      },
+      { passive: false }
+    );
+  }
   try {
-    if ($("emg-fix-table")) $("emg-fix-table").checked = window.localStorage.getItem(FIX_TABLE_KEY) === "1";
-    if ($("emg-fix-style")) $("emg-fix-style").checked = window.localStorage.getItem(FIX_STYLE_KEY) === "1";
+    const z = Number(window.localStorage.getItem(ZOOM_KEY));
+    if (z) sheetZoom = clampSheetZoom(z);
   } catch (e) {}
-  syncFixBars();
-  window.addEventListener("resize", syncFixBars);
+  applySheetZoom();
 
   renderPalette();
+  bindPaletteSwipe();
 
   loadList()
     .then(function (list) {
-      if (list.length) return openGrid(list[0].id);
-      renderSheet();
+      if (!list.length) {
+        renderSheet();
+        return;
+      }
+      const last = lastGridId();
+      const found = last && list.some(function (g) {
+        return Number(g.id) === last;
+      });
+      return openGrid(found ? last : list[0].id);
     })
     .catch(function (err) {
       status(err.message, "err");

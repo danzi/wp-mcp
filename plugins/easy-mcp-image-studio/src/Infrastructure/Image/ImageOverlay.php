@@ -148,16 +148,17 @@ final class ImageOverlay {
 			} catch ( \Throwable $e ) {
 			}
 		}
-		if ( method_exists( $im, 'evaluateImage' ) ) {
+		if ( method_exists( $im, 'evaluateImage' ) && defined( 'Imagick::EVALUATE_MULTIPLY' ) && defined( 'Imagick::CHANNEL_ALPHA' ) ) {
 			try {
 				$im->evaluateImage( \Imagick::EVALUATE_MULTIPLY, $a, \Imagick::CHANNEL_ALPHA );
 				return;
 			} catch ( \Throwable $e ) {
 			}
 		}
-		if ( method_exists( $im, 'setImageOpacity' ) ) {
+		// setImageOpacity is deprecated in modern Imagick — do not call it.
+		if ( method_exists( $im, 'setImageAlpha' ) ) {
 			try {
-				$im->setImageOpacity( $a );
+				$im->setImageAlpha( $a );
 			} catch ( \Throwable $e ) {
 			}
 		}
@@ -475,9 +476,37 @@ final class ImageOverlay {
 		$left = (float) $item['left'];
 		$top  = (float) $item['top'];
 		if ( (string) $item['mode'] === 'fixed' ) {
-			return [ (int) round( $left ), (int) round( $top ) ];
+			$x = (int) round( $left );
+			$y = (int) round( $top );
+		} else {
+			$x = (int) round( $host_w * ( $left / 100 ) );
+			$y = (int) round( $host_h * ( $top / 100 ) );
 		}
-		return [ (int) round( $host_w * ( $left / 100 ) ), (int) round( $host_h * ( $top / 100 ) ) ];
+		if ( ! empty( $item['float_pos'] ) ) {
+			$xmin = (int) ( $item['float_x_min'] ?? 0 );
+			$xmax = (int) ( $item['float_x_max'] ?? 0 );
+			$ymin = (int) ( $item['float_y_min'] ?? 0 );
+			$ymax = (int) ( $item['float_y_max'] ?? 0 );
+			if ( $xmin > $xmax ) {
+				$t = $xmin;
+				$xmin = $xmax;
+				$xmax = $t;
+			}
+			if ( $ymin > $ymax ) {
+				$t = $ymin;
+				$ymin = $ymax;
+				$ymax = $t;
+			}
+			try {
+				$x += random_int( $xmin, $xmax );
+				$y += random_int( $ymin, $ymax );
+			} catch ( \Throwable $e ) {
+				// ignore
+			}
+		}
+		$x = max( 0, min( max( 0, $host_w - 1 ), $x ) );
+		$y = max( 0, min( max( 0, $host_h - 1 ), $y ) );
+		return [ $x, $y ];
 	}
 
 	/**

@@ -20,6 +20,7 @@ final class LayoutElement {
 			'type'        => 'text',
 			'label'       => '',
 			'placeholder' => '',
+			'active'      => true,
 			'required'    => false,
 			'z'           => 0,
 			'mode'        => 'relative',
@@ -27,6 +28,12 @@ final class LayoutElement {
 			'top'         => 4.0,
 			'box_w'       => null,
 			'box_h'       => null,
+			// Random position jitter in px (same as free caption/image overlays).
+			'float_pos'   => false,
+			'float_x_min' => -8,
+			'float_x_max' => 8,
+			'float_y_min' => -8,
+			'float_y_max' => 8,
 		];
 		if ( $type === 'image' || $type === 'image_set' ) {
 			$base['type'] = $type;
@@ -101,6 +108,8 @@ final class LayoutElement {
 			'type'        => $type,
 			'label'       => isset( $raw['label'] ) ? sanitize_text_field( (string) $raw['label'] ) : '',
 			'placeholder' => isset( $raw['placeholder'] ) ? sanitize_text_field( (string) $raw['placeholder'] ) : '',
+			// When false, MCP/params content for this role is not drawn.
+			'active'      => array_key_exists( 'active', $raw ) ? ! empty( $raw['active'] ) : true,
 			'required'    => ! empty( $raw['required'] ),
 			'z'           => isset( $raw['z'] ) ? (int) $raw['z'] : 0,
 			'mode'     => isset( $raw['mode'] ) && (string) $raw['mode'] === 'fixed' ? 'fixed' : 'relative',
@@ -110,6 +119,12 @@ final class LayoutElement {
 				? (float) $raw['box_w'] : ( $base['box_w'] ?? null ),
 			'box_h'    => array_key_exists( 'box_h', $raw ) && $raw['box_h'] !== null && $raw['box_h'] !== ''
 				? (float) $raw['box_h'] : ( $base['box_h'] ?? null ),
+			// Floating position (random px each render) — same contract as free overlays.
+			'float_pos'   => array_key_exists( 'float_pos', $raw ) ? ! empty( $raw['float_pos'] ) : ! empty( $base['float_pos'] ),
+			'float_x_min' => max( -500, min( 500, array_key_exists( 'float_x_min', $raw ) ? (int) $raw['float_x_min'] : (int) ( $base['float_x_min'] ?? -8 ) ) ),
+			'float_x_max' => max( -500, min( 500, array_key_exists( 'float_x_max', $raw ) ? (int) $raw['float_x_max'] : (int) ( $base['float_x_max'] ?? 8 ) ) ),
+			'float_y_min' => max( -500, min( 500, array_key_exists( 'float_y_min', $raw ) ? (int) $raw['float_y_min'] : (int) ( $base['float_y_min'] ?? -8 ) ) ),
+			'float_y_max' => max( -500, min( 500, array_key_exists( 'float_y_max', $raw ) ? (int) $raw['float_y_max'] : (int) ( $base['float_y_max'] ?? 8 ) ) ),
 		];
 		if ( $type === 'text' ) {
 			$item = CaptionConfig::item_defaults();
@@ -131,12 +146,15 @@ final class LayoutElement {
 			$out['color']        = isset( $out['color'] ) ? (string) $out['color'] : '#ffffff';
 			$out['color_alt']    = isset( $out['color_alt'] ) ? (string) $out['color_alt'] : '';
 			$out['adaptive_color'] = ! empty( $out['adaptive_color'] ) || ! empty( $raw['adaptive_color'] );
-			$out['stroke']       = isset( $out['stroke'] ) ? (int) $out['stroke'] : 0;
+			$out['stroke']       = isset( $out['stroke'] ) ? max( 0, min( 60, (int) $out['stroke'] ) ) : 0;
 			$out['stroke_color'] = isset( $out['stroke_color'] ) ? (string) $out['stroke_color'] : '#000000';
+			$out['stroke_opacity'] = isset( $out['stroke_opacity'] ) ? max( 0, min( 100, (int) $out['stroke_opacity'] ) ) : 100;
 			$out['stroke_alt']   = array_key_exists( 'stroke_alt', $out ) && $out['stroke_alt'] !== null && $out['stroke_alt'] !== ''
-				? max( 0, min( 20, (int) $out['stroke_alt'] ) ) : '';
+				? max( 0, min( 60, (int) $out['stroke_alt'] ) ) : '';
 			$out['stroke_color_alt'] = isset( $out['stroke_color_alt'] ) && (string) $out['stroke_color_alt'] !== ''
 				? (string) $out['stroke_color_alt'] : '';
+			$out['stroke_opacity_alt'] = array_key_exists( 'stroke_opacity_alt', $out ) && $out['stroke_opacity_alt'] !== null && $out['stroke_opacity_alt'] !== ''
+				? max( 0, min( 100, (int) $out['stroke_opacity_alt'] ) ) : '';
 			$out['bg']            = ! empty( $out['bg'] );
 			$out['bg_color']      = isset( $out['bg_color'] ) ? (string) $out['bg_color'] : '#000000';
 			$out['bg_color_alt']  = isset( $out['bg_color_alt'] ) ? (string) $out['bg_color_alt'] : '';
@@ -239,7 +257,19 @@ final class LayoutElement {
 	 * @return list<string>
 	 */
 	public static function preset_owned_fields( string $type ): array {
-		$common = [ 'mode', 'left', 'top', 'box_w', 'box_h', 'z' ];
+		$common = [
+			'mode',
+			'left',
+			'top',
+			'box_w',
+			'box_h',
+			'z',
+			'float_pos',
+			'float_x_min',
+			'float_x_max',
+			'float_y_min',
+			'float_y_max',
+		];
 		if ( $type === 'text' ) {
 			return array_merge(
 				$common,
@@ -257,6 +287,8 @@ final class LayoutElement {
 					'stroke_color',
 					'stroke_alt',
 					'stroke_color_alt',
+					'stroke_opacity',
+					'stroke_opacity_alt',
 					'opacity',
 					'rotation',
 					'shadow',

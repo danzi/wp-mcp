@@ -35,12 +35,30 @@ final class LayoutApply {
 		$text_zones = [];
 		$image_zones = [];
 		$set_zones = [];
+		// Roles present in the preset but with active=false: incoming items of that role are dropped.
+		$inactive_text_roles = [];
+		$inactive_image_roles = [];
 		foreach ( $preset['elements'] as $el ) {
 			if ( ! is_array( $el ) || empty( $el['role'] ) ) {
 				continue;
 			}
-			$role = (string) $el['role'];
+			// Always lowercase so admin/MCP/preset casing cannot miss the zone.
+			$role = strtolower( trim( (string) $el['role'] ) );
+			$role = preg_replace( '/[^a-z0-9_\-]/', '', $role ) ?? '';
+			if ( $role === '' ) {
+				continue;
+			}
+			// active defaults to true when omitted (backward compatible).
+			$is_active = ! array_key_exists( 'active', $el ) || ! empty( $el['active'] );
 			$type = isset( $el['type'] ) ? (string) $el['type'] : 'text';
+			if ( ! $is_active ) {
+				if ( $type === 'image' || $type === 'image_set' ) {
+					$inactive_image_roles[ $role ] = true;
+				} else {
+					$inactive_text_roles[ $role ] = true;
+				}
+				continue;
+			}
 			if ( $type === 'image_set' ) {
 				$set_zones[ $role ] = $el;
 			} elseif ( $type === 'image' ) {
@@ -55,6 +73,16 @@ final class LayoutApply {
 				$text_zones[ $role ][] = $el;
 			}
 		}
+		// A role with at least one active zone is not treated as inactive-only.
+		foreach ( array_keys( $text_zones ) as $role ) {
+			unset( $inactive_text_roles[ $role ] );
+		}
+		foreach ( array_keys( $image_zones ) as $role ) {
+			unset( $inactive_image_roles[ $role ] );
+		}
+		foreach ( array_keys( $set_zones ) as $role ) {
+			unset( $inactive_image_roles[ $role ] );
+		}
 
 		$hits = [];
 		$caps_by_role = [];
@@ -64,6 +92,10 @@ final class LayoutApply {
 				continue;
 			}
 			$role = isset( $item['role'] ) ? strtolower( trim( (string) $item['role'] ) ) : '';
+			if ( $role !== '' && isset( $inactive_text_roles[ $role ] ) && ! isset( $text_zones[ $role ] ) ) {
+				// Zone(s) for this role are inactive → do not render incoming content.
+				continue;
+			}
 			if ( $role === '' || ! isset( $text_zones[ $role ] ) ) {
 				$free_caps[] = $item;
 				continue;
@@ -98,6 +130,10 @@ final class LayoutApply {
 				continue;
 			}
 			$role = isset( $item['role'] ) ? strtolower( trim( (string) $item['role'] ) ) : '';
+			if ( $role !== '' && isset( $inactive_image_roles[ $role ] ) && ! isset( $image_zones[ $role ] ) && ! isset( $set_zones[ $role ] ) ) {
+				// Zone(s) for this role are inactive → do not render incoming content.
+				continue;
+			}
 			if ( $role === '' ) {
 				$free_imgs[] = $item;
 				continue;
@@ -150,21 +186,29 @@ final class LayoutApply {
 			}
 		}
 
-		$adaptive = isset( $preset['kind'] ) && (string) $preset['kind'] === 'adaptive';
-		if ( $adaptive ) {
-			foreach ( $out_caps as $i => $row ) {
-				if ( is_array( $row ) && ! empty( $row['role'] ) && ! empty( $row['_layout_bound'] ) ) {
-					$out_caps[ $i ]['adaptive'] = true;
-					unset( $out_caps[ $i ]['_layout_bound'] );
-				} elseif ( is_array( $row ) && isset( $row['_layout_bound'] ) ) {
-					unset( $out_caps[ $i ]['_layout_bound'] );
+		$adaptive_kind = isset( $preset['kind'] ) && (string) $preset['kind'] === 'adaptive';
+		foreach ( $out_caps as $i => $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			if ( ! empty( $row['role'] ) && ! empty( $row['_layout_bound'] ) && $adaptive_kind ) {
+				// Per-element adaptive_color is the source of truth.
+				// kind=adaptive only defaults ON when the flag is absent.
+				if ( array_key_exists( 'adaptive_color', $row ) ) {
+					$on = ! empty( $row['adaptive_color'] );
+					$out_caps[ $i ]['adaptive_color'] = $on;
+					if ( $on ) {
+						$out_caps[ $i ]['adaptive'] = true;
+					} else {
+						unset( $out_caps[ $i ]['adaptive'] );
+					}
+				} else {
+					$out_caps[ $i ]['adaptive']       = true;
+					$out_caps[ $i ]['adaptive_color'] = true;
 				}
 			}
-		} else {
-			foreach ( $out_caps as $i => $row ) {
-				if ( is_array( $row ) && isset( $row['_layout_bound'] ) ) {
-					unset( $out_caps[ $i ]['_layout_bound'] );
-				}
+			if ( isset( $out_caps[ $i ]['_layout_bound'] ) ) {
+				unset( $out_caps[ $i ]['_layout_bound'] );
 			}
 		}
 
@@ -183,28 +227,51 @@ final class LayoutApply {
 	 * @return array<string, mixed>
 	 */
 	private static function merge_text_item( array $item, array $zone ): array {
-		// Role-bound: preset zone is the base. Fields the caller actually sent
-		// ($item['_provided']) win; everything else comes from the zone so MCP can
-		// pass only { role, text } and inherit the full preset look.
+		// Role-bound: zone owns layout + look. Item keeps content (text).
+		// Sparse MCP overrides allowed only for a small allowlist when actually provided
+		// (e.g. color). Full UI forms used to mark every key _provided and wiped the
+		// preset — zone-first fixes "all roles in top-left, no styles".
 		$provided = [];
 		if ( isset( $item['_provided'] ) && is_array( $item['_provided'] ) ) {
 			$provided = $item['_provided'];
 		}
+		// Content-ish overrides MCP may send on top of the zone:
+		$allow_override = [
+			'color'              => true,
+			'color_alt'          => true,
+			'adaptive_color'     => true,
+			'bg'                 => true,
+			'bg_color'           => true,
+			'bg_color_alt'       => true,
+			'bg_opacity'         => true,
+			'stroke'             => true,
+			'stroke_color'       => true,
+			'stroke_opacity'     => true,
+			'stroke_alt'         => true,
+			'stroke_color_alt'   => true,
+			'stroke_opacity_alt' => true,
+		];
 		$owned = \EasyMCP\ImageStudio\Domain\Layout\LayoutElement::preset_owned_fields( 'text' );
 		foreach ( $owned as $key ) {
-			if ( isset( $provided[ $key ] ) ) {
-				continue; // explicit request field keeps its value
+			if ( isset( $provided[ $key ] ) && isset( $allow_override[ $key ] ) ) {
+				continue; // keep sparse MCP override
 			}
 			if ( array_key_exists( $key, $zone ) && $zone[ $key ] !== null ) {
 				$item[ $key ] = $zone[ $key ];
 			}
 		}
-		// Geometry always from zone when role-bound (position is the point of roles),
-		// unless the caller explicitly sent left/top/mode/box_*.
-		foreach ( [ 'mode', 'left', 'top', 'box_w', 'box_h', 'z' ] as $key ) {
-			if ( isset( $provided[ $key ] ) ) {
-				continue;
+		// Font pair must stay consistent: zone font without font_custom would leave a stale
+		// custom filename from the card and look "random" across two same-looking overlays.
+		if ( array_key_exists( 'font', $zone ) && $zone['font'] !== null ) {
+			$item['font'] = (string) $zone['font'];
+			if ( (string) $item['font'] === 'custom' ) {
+				$item['font_custom'] = isset( $zone['font_custom'] ) ? (string) $zone['font_custom'] : '';
+			} else {
+				$item['font_custom'] = '';
 			}
+		}
+		// Geometry always from the zone (roles exist to place text).
+		foreach ( [ 'mode', 'left', 'top', 'box_w', 'box_h', 'z', 'float_pos', 'float_x_min', 'float_x_max', 'float_y_min', 'float_y_max' ] as $key ) {
 			if ( array_key_exists( $key, $zone ) && $zone[ $key ] !== null ) {
 				$item[ $key ] = $zone[ $key ];
 			}
@@ -327,6 +394,12 @@ final class LayoutApply {
 			$item['width']      = 0;
 			$item['height']     = 0;
 		}
+		// Floating position from the zone (same as text roles).
+		foreach ( [ 'float_pos', 'float_x_min', 'float_x_max', 'float_y_min', 'float_y_max' ] as $fkey ) {
+			if ( array_key_exists( $fkey, $zone ) && $zone[ $fkey ] !== null ) {
+				$item[ $fkey ] = $zone[ $fkey ];
+			}
+		}
 		// Style from zone for keys the caller did not send (_provided). Explicit opacity etc. stick.
 		$provided = [];
 		if ( isset( $item['_provided'] ) && is_array( $item['_provided'] ) ) {
@@ -447,6 +520,12 @@ final class LayoutApply {
 			$item['rel_height'] = $slot_h;
 			$item['width']      = 0;
 			$item['height']     = 0;
+			// Floating position from the zone (per-slot jitter on each render).
+			foreach ( [ 'float_pos', 'float_x_min', 'float_x_max', 'float_y_min', 'float_y_max' ] as $fkey ) {
+				if ( array_key_exists( $fkey, $zone ) && $zone[ $fkey ] !== null ) {
+					$item[ $fkey ] = $zone[ $fkey ];
+				}
+			}
 			// Prefer item style when set; fill gaps from zone template only.
 			$fill = [];
 			foreach ( $style as $k => $v ) {

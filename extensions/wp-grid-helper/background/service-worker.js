@@ -289,6 +289,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       return rows[0] || { id: rowId, cells: cells };
     }
 
+    if (msg.type === "DOWNLOAD_SAVE_AS") {
+      const url = String(msg.url || "").trim();
+      if (!url) throwError("url required", "no_url");
+      let filename = String(msg.filename || "image.jpg").replace(/[\\/:*?"<>|]+/g, "_");
+      if (!filename) filename = "image.jpg";
+      const id = await chrome.downloads.download({
+        url: url,
+        filename: filename,
+        saveAs: true,
+        conflictAction: "uniquify",
+      });
+      return { id: id };
+    }
+
     throwError("Unknown message: " + msg.type, "unknown_message");
   })()
     .then((result) => reply({ ok: true, result: result }))

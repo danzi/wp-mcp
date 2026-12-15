@@ -16,6 +16,12 @@ final class ImagickPixelPipeline implements PixelPipelineInterface {
 		if ( $bytes === '' ) {
 			throw new StudioException( 'Empty image bytes.', 'unify_empty' );
 		}
+		if ( ! empty( $opts['caption'] ) || TextOverlay::should_draw( $opts ) || ImageOverlay::should_draw( $opts ) ) {
+			if ( function_exists( 'set_time_limit' ) ) {
+				@set_time_limit( 300 );
+			}
+		}
+		$pipe_t0 = microtime( true );
 		try {
 			$im = new \Imagick();
 			$im->readImageBlob( $bytes );
@@ -42,11 +48,32 @@ final class ImagickPixelPipeline implements PixelPipelineInterface {
 				$this->luma_grain( $im, $opts );
 			}
 			// Image overlays first, then text (so caption shadow sits above logos).
-		if ( ImageOverlay::should_draw( $opts ) ) {
+			if ( ImageOverlay::should_draw( $opts ) ) {
+				$ov_t0 = microtime( true );
 				ImageOverlay::composite_imagick( $im, $opts );
+				if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+					error_log( '[EMIS][debug][pipeline] imagick overlay ms=' . (int) round( ( microtime( true ) - $ov_t0 ) * 1000 ) );
+				}
 			}
 			if ( TextOverlay::should_draw( $opts ) ) {
+				$cap_t0 = microtime( true );
+				if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+					error_log(
+						'[EMIS][debug][pipeline] imagick caption start mem_mb='
+						. round( memory_get_usage( true ) / 1048576, 2 )
+						. ' peak_mb=' . round( memory_get_peak_usage( true ) / 1048576, 2 )
+						. ' size=' . $im->getImageWidth() . 'x' . $im->getImageHeight()
+					);
+				}
 				TextOverlay::annotate_imagick( $im, $opts );
+				if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+					error_log(
+						'[EMIS][debug][pipeline] imagick caption end ms='
+						. (int) round( ( microtime( true ) - $cap_t0 ) * 1000 )
+						. ' mem_mb=' . round( memory_get_usage( true ) / 1048576, 2 )
+						. ' peak_mb=' . round( memory_get_peak_usage( true ) / 1048576, 2 )
+					);
+				}
 			}
 			$im->stripImage();
 			$im->setImageFormat( 'jpeg' );
@@ -67,6 +94,14 @@ final class ImagickPixelPipeline implements PixelPipelineInterface {
 		}
 		if ( $out === '' ) {
 			throw new StudioException( 'Imagick produced empty JPEG.', 'unify_empty' );
+		}
+		if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+			error_log(
+				'[EMIS][debug][pipeline] imagick process total_ms='
+				. (int) round( ( microtime( true ) - $pipe_t0 ) * 1000 )
+				. ' out_kb=' . round( strlen( $out ) / 1024, 1 )
+				. ' peak_mb=' . round( memory_get_peak_usage( true ) / 1048576, 2 )
+			);
 		}
 		return [ 'bytes' => $out, 'mime' => 'image/jpeg' ];
 	}
@@ -177,12 +212,28 @@ final class ImagickPixelPipeline implements PixelPipelineInterface {
 	}
 
 	private function fade( \Imagick $im, float $alpha ): void {
-		if ( method_exists( $im, 'setImageAlpha' ) ) {
-			$im->setImageAlpha( $alpha );
-			return;
+		$alpha = max( 0.0, min( 1.0, $alpha ) );
+		// Prefer multiply on alpha channel (ImageMagick 7 / modern Imagick).
+		// Avoid setImageOpacity — deprecated and triggers PHP notices.
+		if ( method_exists( $im, 'setImageAlphaChannel' ) && defined( 'Imagick::ALPHACHANNEL_ACTIVATE' ) ) {
+			try {
+				$im->setImageAlphaChannel( \Imagick::ALPHACHANNEL_ACTIVATE );
+			} catch ( \Throwable $e ) {
+			}
 		}
-		if ( method_exists( $im, 'setImageOpacity' ) ) {
-			$im->setImageOpacity( $alpha );
+		if ( method_exists( $im, 'evaluateImage' ) && defined( 'Imagick::EVALUATE_MULTIPLY' ) && defined( 'Imagick::CHANNEL_ALPHA' ) ) {
+			try {
+				$im->evaluateImage( \Imagick::EVALUATE_MULTIPLY, $alpha, \Imagick::CHANNEL_ALPHA );
+				return;
+			} catch ( \Throwable $e ) {
+			}
+		}
+		if ( method_exists( $im, 'setImageAlpha' ) ) {
+			try {
+				$im->setImageAlpha( $alpha );
+				return;
+			} catch ( \Throwable $e ) {
+			}
 		}
 	}
 

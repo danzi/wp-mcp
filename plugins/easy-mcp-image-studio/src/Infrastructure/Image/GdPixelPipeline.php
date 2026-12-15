@@ -13,6 +13,12 @@ final class GdPixelPipeline implements PixelPipelineInterface {
 	}
 
 	public function process( string $bytes, array $opts ): array {
+		if ( ! empty( $opts['caption'] ) || TextOverlay::should_draw( $opts ) || ImageOverlay::should_draw( $opts ) ) {
+			if ( function_exists( 'set_time_limit' ) ) {
+				@set_time_limit( 300 );
+			}
+		}
+		$pipe_t0 = microtime( true );
 		$im = @imagecreatefromstring( $bytes );
 		if ( $im === false ) {
 			throw new StudioException( 'Could not decode image for unify.', 'unify_decode' );
@@ -42,10 +48,31 @@ final class GdPixelPipeline implements PixelPipelineInterface {
 		}
 		// Image overlays first, then text (so caption shadow sits above logos).
 		if ( ImageOverlay::should_draw( $opts ) ) {
+			$ov_t0 = microtime( true );
 			ImageOverlay::composite_gd( $im, $opts );
+			if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+				error_log( '[EMIS][debug][pipeline] gd overlay ms=' . (int) round( ( microtime( true ) - $ov_t0 ) * 1000 ) );
+			}
 		}
 		if ( TextOverlay::should_draw( $opts ) ) {
+			$cap_t0 = microtime( true );
+			if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+				error_log(
+					'[EMIS][debug][pipeline] gd caption start mem_mb='
+					. round( memory_get_usage( true ) / 1048576, 2 )
+					. ' peak_mb=' . round( memory_get_peak_usage( true ) / 1048576, 2 )
+					. ' size=' . imagesx( $im ) . 'x' . imagesy( $im )
+				);
+			}
 			TextOverlay::annotate_gd( $im, $opts );
+			if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+				error_log(
+					'[EMIS][debug][pipeline] gd caption end ms='
+					. (int) round( ( microtime( true ) - $cap_t0 ) * 1000 )
+					. ' mem_mb=' . round( memory_get_usage( true ) / 1048576, 2 )
+					. ' peak_mb=' . round( memory_get_peak_usage( true ) / 1048576, 2 )
+				);
+			}
 		}
 		[ $qmin, $qmax ] = PipelineRanges::int_pair( $opts, 'jpeg_min', 'jpeg_max', 86, 91, 60, 95 );
 		$quality = ! empty( $opts['unify'] ) ? PipelineRanges::rand_int( $qmin, $qmax ) : $qmax;
@@ -55,6 +82,14 @@ final class GdPixelPipeline implements PixelPipelineInterface {
 		imagedestroy( $im );
 		if ( $out === '' ) {
 			throw new StudioException( 'GD produced empty JPEG.', 'unify_empty' );
+		}
+		if ( defined( 'EMIS_DEBUG' ) ? EMIS_DEBUG : (bool) get_option( 'emis_debug', false ) ) {
+			error_log(
+				'[EMIS][debug][pipeline] gd process total_ms='
+				. (int) round( ( microtime( true ) - $pipe_t0 ) * 1000 )
+				. ' out_kb=' . round( strlen( $out ) / 1024, 1 )
+				. ' peak_mb=' . round( memory_get_peak_usage( true ) / 1048576, 2 )
+			);
 		}
 		return [ 'bytes' => $out, 'mime' => 'image/jpeg' ];
 	}

@@ -4,7 +4,7 @@ Tags: mcp, images, unsplash, wikimedia, openai, grok
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.139
+Stable tag: 1.1.166
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -39,7 +39,49 @@ Credentials per service in Settings, or wp-config constants:
 * EMIS_GROK_API_KEY / EMIS_GROK_ENDPOINT
 * EMIS_DEBUG
 
+Bundled fonts (OFL): Noto Sans Symbols + Noto Sans Symbols 2 in assets/fonts/.
+On activate (and first load) they are copied to uploads/easy-mcp-image-studio/fonts/
+
 == Changelog ==
+
+= 1.1.166 =
+* Smart Layout: Reset button next to Save — discards unsaved edits and restores the preset to the last saved version (also resets undo history to that baseline)
+
+= 1.1.165 =
+* Smart Layout canvas: mode badges (content / zone · wrap / expand) are semi-transparent by default; ~10% opacity when the zone is selected so they do not cover the preview
+
+= 1.1.164 =
+* Smart Layout: selecting Mono/Sans/Serif (or any builtin) no longer snaps Font back to "custom" when a leftover custom file was still in the hidden dropdown
+
+= 1.1.163 =
+* Smart Layout: image / image_set Placeholder accepts a URL — canvas shows the picture (same role as sample text for text zones)
+* Smart Layout: Duplicate preset button (clone open preset with new id/name, then Save)
+* Smart Layout: Copy / Paste zone between presets (toolbar icons + in-memory clipboard; optional system clipboard JSON)
+
+= 1.1.161 =
+* Smart Layout presets: Floating position (float_pos + float_x/y ranges) is now a first-class zone setting —
+  same fields as free text/image overlays. Saved with the preset, applied on role merge (text + image + image_set),
+  and exposed in the zone editor UI. Pull / Create elements for preset copy float settings onto matching overlays.
+
+= 1.1.160 =
+* Floating position for text/image overlays: float_pos + float_x_min/max + float_y_min/max (px).
+  When enabled, each render randomly offsets left/top within the range (zone/settings/MCP).
+* MCP: layout_preset already selects Smart Layout preset on generate / apply-library / save / upload.
+* Bundle Noto Sans Symbols + Noto Sans Symbols 2 (OFL) in assets/fonts/; auto-copy to uploads on activate/first load.
+
+= 1.1.158 =
+* Caption stroke engine (Settings): choose native threshold + method for thick strokes (native ★ recommended / morphology / ring legacy).
+* Default: native up to 11 px, then native (fast IM best-practice path). Removes forced multi-offset ring at stroke ≥ 8.
+* Ring remains available as explicit slow option for perfectly hollow outlines.
+
+
+= 1.1.157 =
+* Debug for 502 on captions: timed/memory logs on caption pipeline (Imagick/GD + TextOverlay) when EMIS_DEBUG or emis_debug is on. Look for [EMIS][debug][caption] and [EMIS][debug][pipeline] in PHP error_log.
+* set_time_limit(300) when processing captions/overlays to reduce proxy 502 from short PHP max_execution_time.
+
+= 1.1.156 =
+* Fix PHP Deprecated: Imagick::setImageOpacity() — use evaluateImage multiply on CHANNEL_ALPHA (grain fade + overlay opacity).
+
 
 = 1.1.136 =
 * Fix caption overflow upward on final image: expand/middle/bottom no longer push text above the frame (canvas margin hid the clip; output has no margin).

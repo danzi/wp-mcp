@@ -45,6 +45,11 @@ final class ImageOverlayConfig {
 			'mode'          => 'relative',
 			'left'          => 4.0,
 			'top'           => 4.0,
+			'float_pos'     => false,
+			'float_x_min'   => -8,
+			'float_x_max'   => 8,
+			'float_y_min'   => -8,
+			'float_y_max'   => 8,
 		];
 	}
 
@@ -340,6 +345,21 @@ final class ImageOverlayConfig {
 		$max = $out['mode'] === 'fixed' ? 8000.0 : 100.0;
 		$out['left'] = self::float_in( (float) $out['left'], 0.0, $max );
 		$out['top']  = self::float_in( (float) $out['top'], 0.0, $max );
+		if ( array_key_exists( 'float_pos', $input ) ) {
+			$out['float_pos'] = RequestFlags::as_bool( $input['float_pos'] );
+		}
+		if ( array_key_exists( 'float_x_min', $input ) ) {
+			$out['float_x_min'] = self::int_in( (int) $input['float_x_min'], -500, 500 );
+		}
+		if ( array_key_exists( 'float_x_max', $input ) ) {
+			$out['float_x_max'] = self::int_in( (int) $input['float_x_max'], -500, 500 );
+		}
+		if ( array_key_exists( 'float_y_min', $input ) ) {
+			$out['float_y_min'] = self::int_in( (int) $input['float_y_min'], -500, 500 );
+		}
+		if ( array_key_exists( 'float_y_max', $input ) ) {
+			$out['float_y_max'] = self::int_in( (int) $input['float_y_max'], -500, 500 );
+		}
 		if ( isset( $input['shadow_offset'] ) ) {
 			$out['shadow_offset'] = self::int_in( (int) $input['shadow_offset'], 0, 80 );
 		}
@@ -388,6 +408,11 @@ final class ImageOverlayConfig {
 				'mode'     => [ 'type' => 'string', 'description' => 'relative (% of host image) or fixed (px) for left/top.' ],
 				'left'     => [ 'type' => 'number', 'description' => 'X of the shape on the host image.' ],
 				'top'      => [ 'type' => 'number', 'description' => 'Y of the shape on the host image.' ],
+				'float_pos'   => [ 'type' => 'boolean', 'description' => 'Random px offset on each render within float_x/y ranges.' ],
+				'float_x_min' => [ 'type' => 'integer', 'description' => 'Min X jitter px (−500…500).' ],
+				'float_x_max' => [ 'type' => 'integer', 'description' => 'Max X jitter px.' ],
+				'float_y_min' => [ 'type' => 'integer', 'description' => 'Min Y jitter px.' ],
+				'float_y_max' => [ 'type' => 'integer', 'description' => 'Max Y jitter px.' ],
 				'h_align'  => [ 'type' => 'string', 'description' => 'Horizontal align inside zone: left|center|right (from Smart Layout item_style).' ],
 				'v_align'  => [ 'type' => 'string', 'description' => 'Vertical align inside zone: top|middle|bottom (from Smart Layout item_style).' ],
 			],

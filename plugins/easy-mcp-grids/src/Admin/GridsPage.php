@@ -78,15 +78,13 @@ final class GridsPage {
 						<button type="button" class="button button-primary" id="emg-new"><?php echo esc_html__( 'Add', 'easy-mcp-grids' ); ?></button>
 					</div>
 					<ul class="emg-list" id="emg-list"></ul>
-					<label class="emg-debug">
-						<input type="checkbox" id="emg-debug" />
-						<?php echo esc_html__( 'Debug log', 'easy-mcp-grids' ); ?>
-					</label>
 				</aside>
 				<section class="emg-main">
 					<div class="emg-filebar" id="emg-filebar">
-						<button type="button" class="button button-primary" id="emg-save" disabled><?php echo esc_html__( 'Save', 'easy-mcp-grids' ); ?></button>
-						<span class="emg-saved" id="emg-saved-label"><?php echo esc_html__( 'Saved', 'easy-mcp-grids' ); ?></span>
+						<button type="button" class="button button-primary" id="emg-save" disabled>
+							<span class="emg-save__label"><?php echo esc_html__( 'Save', 'easy-mcp-grids' ); ?></span>
+							<span id="emg-saved-label" class="emg-save__unsaved" aria-hidden="true">unsaved</span>
+						</button>
 						<button type="button" class="button" id="emg-undo" disabled title="Ctrl/⌘+Z"><?php echo esc_html__( 'Undo', 'easy-mcp-grids' ); ?></button>
 						<button type="button" class="button" id="emg-redo" disabled title="Ctrl/⌘+Shift+Z"><?php echo esc_html__( 'Redo', 'easy-mcp-grids' ); ?></button>
 						<input type="text" id="emg-rename" class="regular-text" disabled />
@@ -103,24 +101,45 @@ final class GridsPage {
 							<button type="button" class="button emg-danger" id="emg-del-grid" disabled><?php echo esc_html__( 'Delete grid', 'easy-mcp-grids' ); ?></button>
 						</div>
 					</div>
+					<div class="emg-filterbar" id="emg-filterbar">
+						<span class="emg-bar-label"><?php echo esc_html__( 'Filter', 'easy-mcp-grids' ); ?></span>
+						<label><?php echo esc_html__( 'Column', 'easy-mcp-grids' ); ?>
+							<select id="emg-filter-col" disabled>
+								<option value=""><?php echo esc_html__( 'All columns', 'easy-mcp-grids' ); ?></option>
+							</select>
+						</label>
+						<select id="emg-filter-op" disabled>
+							<option value="contains"><?php echo esc_html__( 'contains', 'easy-mcp-grids' ); ?></option>
+							<option value="equals"><?php echo esc_html__( 'equals', 'easy-mcp-grids' ); ?></option>
+							<option value="not_equals"><?php echo esc_html__( 'not equals', 'easy-mcp-grids' ); ?></option>
+							<option value="empty"><?php echo esc_html__( 'is empty', 'easy-mcp-grids' ); ?></option>
+							<option value="not_empty"><?php echo esc_html__( 'is not empty', 'easy-mcp-grids' ); ?></option>
+						</select>
+						<input type="text" id="emg-filter-val" placeholder="<?php echo esc_attr__( 'Value', 'easy-mcp-grids' ); ?>" disabled />
+						<button type="button" class="button" id="emg-filter-clear" disabled><?php echo esc_html__( 'Clear filter', 'easy-mcp-grids' ); ?></button>
+						<span class="emg-filter-count" id="emg-filter-count"></span>
+					</div>
 					<div class="emg-opsbar" id="emg-opsbar">
 						<span class="emg-bar-label"><?php echo esc_html__( 'Table', 'easy-mcp-grids' ); ?></span>
-						<label class="emg-check emg-fix">
-							<input type="checkbox" id="emg-fix-table" />
-							<?php echo esc_html__( 'Fix', 'easy-mcp-grids' ); ?>
-						</label>
 						<button type="button" class="button" id="emg-add-col" disabled><?php echo esc_html__( 'Add column', 'easy-mcp-grids' ); ?></button>
 						<button type="button" class="button" id="emg-add-row" disabled><?php echo esc_html__( 'Add row', 'easy-mcp-grids' ); ?></button>
 						<button type="button" class="button" id="emg-row-before" disabled><?php echo esc_html__( 'Insert before', 'easy-mcp-grids' ); ?></button>
 						<button type="button" class="button" id="emg-row-after" disabled><?php echo esc_html__( 'Insert after', 'easy-mcp-grids' ); ?></button>
 						<button type="button" class="button emg-danger" id="emg-del-rows" disabled><?php echo esc_html__( 'Delete rows', 'easy-mcp-grids' ); ?></button>
+						<span class="emg-toolbar-gap"></span>
+						<button type="button" class="button" id="emg-esc" disabled title="<?php echo esc_attr__( 'Clear selection (Esc)', 'easy-mcp-grids' ); ?>"><?php echo esc_html__( 'Esc', 'easy-mcp-grids' ); ?></button>
+						<div class="emg-zoom" title="<?php echo esc_attr__( 'Table zoom', 'easy-mcp-grids' ); ?>">
+							<button type="button" class="button emg-icon-btn" id="emg-zoom-out" disabled title="<?php echo esc_attr__( 'Zoom out', 'easy-mcp-grids' ); ?>">
+								<span class="dashicons dashicons-minus"></span>
+							</button>
+							<span class="emg-zoom-label" id="emg-zoom-label">100%</span>
+							<button type="button" class="button emg-icon-btn" id="emg-zoom-in" disabled title="<?php echo esc_attr__( 'Zoom in', 'easy-mcp-grids' ); ?>">
+								<span class="dashicons dashicons-plus-alt2"></span>
+							</button>
+						</div>
 					</div>
 					<div class="emg-cellbar" id="emg-cellbar">
 						<span class="emg-bar-label"><?php echo esc_html__( 'Style', 'easy-mcp-grids' ); ?></span>
-						<label class="emg-check emg-fix">
-							<input type="checkbox" id="emg-fix-style" />
-							<?php echo esc_html__( 'Fix', 'easy-mcp-grids' ); ?>
-						</label>
 						<label><?php echo esc_html__( 'Fill', 'easy-mcp-grids' ); ?>
 							<button type="button" class="emg-color-swatch" id="emg-bg-btn" disabled title="#ffffff" style="background:#ffffff"></button>
 							<input type="hidden" id="emg-bg" value="#ffffff" />
@@ -142,24 +161,6 @@ final class GridsPage {
 							</svg>
 						</button>
 						<span class="emg-palette" id="emg-palette" title="<?php echo esc_attr__( 'Recent colors', 'easy-mcp-grids' ); ?>"></span>
-					</div>
-					<div class="emg-filterbar" id="emg-filterbar">
-						<span class="emg-bar-label"><?php echo esc_html__( 'Filter', 'easy-mcp-grids' ); ?></span>
-						<label><?php echo esc_html__( 'Column', 'easy-mcp-grids' ); ?>
-							<select id="emg-filter-col" disabled>
-								<option value=""><?php echo esc_html__( 'All columns', 'easy-mcp-grids' ); ?></option>
-							</select>
-						</label>
-						<select id="emg-filter-op" disabled>
-							<option value="contains"><?php echo esc_html__( 'contains', 'easy-mcp-grids' ); ?></option>
-							<option value="equals"><?php echo esc_html__( 'equals', 'easy-mcp-grids' ); ?></option>
-							<option value="not_equals"><?php echo esc_html__( 'not equals', 'easy-mcp-grids' ); ?></option>
-							<option value="empty"><?php echo esc_html__( 'is empty', 'easy-mcp-grids' ); ?></option>
-							<option value="not_empty"><?php echo esc_html__( 'is not empty', 'easy-mcp-grids' ); ?></option>
-						</select>
-						<input type="text" id="emg-filter-val" placeholder="<?php echo esc_attr__( 'Value', 'easy-mcp-grids' ); ?>" disabled />
-						<button type="button" class="button" id="emg-filter-clear" disabled><?php echo esc_html__( 'Clear filter', 'easy-mcp-grids' ); ?></button>
-						<span class="emg-filter-count" id="emg-filter-count"></span>
 					</div>
 					<div class="emg-sheet-wrap" id="emg-sheet-wrap">
 						<p class="emg-empty" id="emg-empty"><?php echo esc_html__( 'Select or create a grid.', 'easy-mcp-grids' ); ?></p>
@@ -205,6 +206,10 @@ final class GridsPage {
 				</div>
 			</div>
 			</div>
+			<label class="emg-debug">
+				<input type="checkbox" id="emg-debug" />
+				<?php echo esc_html__( 'Debug log', 'easy-mcp-grids' ); ?>
+			</label>
 		</div>
 		<?php
 	}

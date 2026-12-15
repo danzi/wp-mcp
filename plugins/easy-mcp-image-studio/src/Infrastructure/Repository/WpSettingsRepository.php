@@ -79,6 +79,8 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			'color_amount'        => $this->int_in( (int) $this->pick_num( $stored, 'color_amount', $defaults['color_amount'] ), 1, 30 ),
 			'highlights_amount'   => $this->int_in( (int) $this->pick_num( $stored, 'highlights_amount', $defaults['highlights_amount'] ), 1, 20 ),
 			'history_limit'       => $this->int_in( (int) $this->pick_num( $stored, 'history_limit', $defaults['history_limit'] ), 10, 200 ),
+			'stroke_native_max'   => $this->int_in( (int) $this->pick_num( $stored, 'stroke_native_max', $defaults['stroke_native_max'] ?? 11 ), 0, 60 ),
+			'stroke_thick_method' => $this->stroke_method( isset( $stored['stroke_thick_method'] ) ? (string) $stored['stroke_thick_method'] : (string) ( $defaults['stroke_thick_method'] ?? 'native' ) ),
 			'credentials'         => $creds,
 		];
 	}
@@ -213,11 +215,15 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			'color_amount'      => [ 1, 30 ],
 			'highlights_amount' => [ 1, 20 ],
 			'history_limit'     => [ 10, 200 ],
+			'stroke_native_max' => [ 0, 60 ],
 		];
 		foreach ( $ints as $key => $bounds ) {
 			if ( array_key_exists( $key, $input ) ) {
 				$next[ $key ] = $this->int_in( (int) $input[ $key ], $bounds[0], $bounds[1] );
 			}
+		}
+		if ( array_key_exists( 'stroke_thick_method', $input ) ) {
+			$next['stroke_thick_method'] = $this->stroke_method( (string) $input['stroke_thick_method'] );
 		}
 		$pipelines_in_request = isset( $input['pipelines'] ) && is_array( $input['pipelines'] );
 		if ( $pipelines_in_request ) {
@@ -482,5 +488,16 @@ final class WpSettingsRepository implements SettingsRepositoryInterface {
 			return $max;
 		}
 		return $n;
+	}
+
+	/**
+	 * Caption thick-stroke method: native (recommended) | morphology | ring (legacy).
+	 */
+	private function stroke_method( string $raw ): string {
+		$v = strtolower( trim( $raw ) );
+		if ( in_array( $v, [ 'native', 'morphology', 'ring' ], true ) ) {
+			return $v;
+		}
+		return 'native';
 	}
 }

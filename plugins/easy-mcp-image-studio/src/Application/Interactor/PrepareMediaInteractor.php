@@ -175,6 +175,24 @@ final class PrepareMediaInteractor {
 			];
 		}
 		// $images then $caption: text keys must win if either merge ever leaks cross-domain fields.
+		$pipe_t0 = microtime( true );
+		$this->logger->debug(
+			'Pipeline process start (caption path).',
+			[
+				'bytes_kb'       => round( strlen( $bytes ) / 1024, 1 ),
+				'unify'          => $unify,
+				'strip'          => $strip,
+				'caption'        => $do_cap,
+				'caption_image'  => $do_img,
+				'caption_items'  => count( $drawn ),
+				'caption_texts'  => $cap_texts,
+				'caption_source' => $cap_source,
+				'layout_preset'  => $layout_meta['preset_id'],
+				'layout_applied' => $layout_meta['applied'],
+				'mem_mb'         => round( memory_get_usage( true ) / 1048576, 2 ),
+				'peak_mb'        => round( memory_get_peak_usage( true ) / 1048576, 2 ),
+			]
+		);
 		$out = $this->factory->process(
 			$bytes,
 			array_merge(
@@ -204,6 +222,9 @@ final class PrepareMediaInteractor {
 					'grain_max'           => $src['grain_max'],
 					'color_amount'        => $src['color_amount'],
 					'highlights_amount'   => $src['highlights_amount'],
+					// Global caption stroke engine (Settings → Caption stroke engine).
+					'stroke_native_max'   => isset( $cfg['stroke_native_max'] ) ? (int) $cfg['stroke_native_max'] : 11,
+					'stroke_thick_method' => isset( $cfg['stroke_thick_method'] ) ? (string) $cfg['stroke_thick_method'] : 'native',
 				]
 			)
 		);
@@ -227,6 +248,10 @@ final class PrepareMediaInteractor {
 				'caption_source' => $cap_source,
 				'layout_preset'  => $layout_meta['preset_id'],
 				'filename'       => $name,
+				'pipe_ms'        => (int) round( ( microtime( true ) - $pipe_t0 ) * 1000 ),
+				'out_kb'         => round( strlen( $out['bytes'] ) / 1024, 1 ),
+				'mem_mb'         => round( memory_get_usage( true ) / 1048576, 2 ),
+				'peak_mb'        => round( memory_get_peak_usage( true ) / 1048576, 2 ),
 			]
 		);
 		return [

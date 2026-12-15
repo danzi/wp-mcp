@@ -1,11 +1,11 @@
-/* Easy MCP Image Studio admin.js — version 1.1.136 */
+/* Easy MCP Image Studio admin.js — version 1.1.173 */
 (function () {
   const root = window.EMIS || {};
   const apiRoot = String(root.root || "");
   const nonce = String(root.nonce || "");
   const pluginUrl = String(root.pluginUrl || "");
   const COLLAPSE_KEY = "emis_set_collapse";
-  const EMIS_JS_VERSION = "1.1.136";
+  const EMIS_JS_VERSION = "1.1.173";
   let catalog = null;
   let layoutPresets = [];
   let layoutPresetsFull = [];
@@ -15,12 +15,19 @@
   let layoutCanvasShowAlt = false;
   let layoutDrag = null;
   let layoutSyncingJson = false;
+  let layoutFormSyncing = false;
   let layoutHistory = [];
   let layoutHistoryIdx = -1;
   let layoutHistoryLock = false;
   let layoutHistoryKey = "";
   const LAYOUT_HISTORY_MAX = 60;
   const LAYOUT_HISTORY_STORE = "emis_layout_history_v1";
+  const LAST_LAYOUT_KEY = "emis_last_layout_id";
+  let layoutListInited = false;
+  /** Snapshot of preset at last successful save / load from server (for Reset). */
+  let layoutSavedSnapshot = null;
+  /** In-memory clipboard for copy/paste of a single zone between presets. */
+  let layoutElementClipboard = null;
   let settings = null;
   let genSize = "";
   let histKind = "all";
@@ -136,9 +143,71 @@
     });
   }
 
+  /**
+   * When layout is on, role-bound captions should match MCP: content + sparse style
+   * overrides only. Zone owns font/size/geometry — sending full card fonts made the
+   * UI look identical on two cards while the server still applied different zone fonts
+   * (or Auto resolved a different preset than the editor used).
+   */
+  function captionsForLayoutRequest(captions, layoutOn) {
+    if (!layoutOn || !Array.isArray(captions)) return captions || [];
+    // Role-bound + layout ON: keep admin card overrides that were allowed before
+    // (color / stroke / bg / adaptive). Zone still owns font, size, geometry on the server.
+    // IMPORTANT: do NOT send adaptive_color:false or bg:false — defaults on empty cards
+    // would override the preset zone and kill darken/soft-plate (MCP omits those keys).
+    const allow = {
+      color: true,
+      color_alt: true,
+      adaptive_color: true,
+      bg: true,
+      bg_color: true,
+      bg_color_alt: true,
+      bg_opacity: true,
+      stroke: true,
+      stroke_color: true,
+      stroke_opacity: true,
+      stroke_alt: true,
+      stroke_color_alt: true,
+      stroke_opacity_alt: true,
+    };
+    return captions.map(function (row) {
+      if (!row || typeof row !== "object") return row;
+      const role = String(row.role || "").trim();
+      if (!role) return row; // free item keeps full card style
+      const out = { text: row.text || "", role: role };
+      Object.keys(allow).forEach(function (k) {
+        if (row[k] === undefined || row[k] === null) return;
+        if (k === "adaptive_color" || k === "bg") {
+          // Only forward explicit ON. Omitting false lets the zone win.
+          if (!row[k]) return;
+          out[k] = true;
+          return;
+        }
+        if (row[k] === "" && (k.indexOf("alt") >= 0 || k === "color_alt")) {
+          return;
+        }
+        out[k] = row[k];
+      });
+      return out;
+    });
+  }
+
   function pipeFrom(prefix) {
     const captionOn = $(prefix + "-caption") ? $(prefix + "-caption").checked : false;
     const imageOn = $(prefix + "-caption-image") ? $(prefix + "-caption-image").checked : false;
+    const layoutOn = $(prefix + "-layout-enabled") ? $(prefix + "-layout-enabled").checked : false;
+    // Role-lock disables font selects — re-enable so .value is reliable (same as readChannelPipeline).
+    const tempEnabled = [];
+    ["-text-list", "-image-list"].forEach(function (suf) {
+      const list = $(prefix + suf);
+      if (!list) return;
+      list.querySelectorAll("input, select, textarea").forEach(function (inp) {
+        if (inp.disabled) {
+          inp.disabled = false;
+          tempEnabled.push(inp);
+        }
+      });
+    });
     let captions = captionOn
       ? readTextOverlays(prefix).filter(function (row) {
           return String(row.text || "").trim() !== "";
@@ -149,6 +218,16 @@
           return (row.url && String(row.url).trim()) || (row.media_id && Number(row.media_id) > 0);
         })
       : [];
+    tempEnabled.forEach(function (inp) {
+      inp.disabled = true;
+    });
+    captions = captionsForLayoutRequest(captions, layoutOn);
+    // Auto (empty) must resolve to the same preset id the editor/Create used, otherwise
+    // the server picks by aspect and can apply a different zone font set than the UI.
+    let layoutPreset = $(prefix + "-layout-preset") ? String($(prefix + "-layout-preset").value || "").trim() : "";
+    if (layoutOn && !layoutPreset && typeof resolveAutoPresetId === "function") {
+      layoutPreset = resolveAutoPresetId() || "";
+    }
     // apply_rot_overlay live-syncs image rotation inputs in the UI only.
     // Do NOT rewrite caption_images[].rotation here — that wiped manual per-image angles
     // (e.g. user set 60°, text had apply_rot + 0° → all images became 0 on generate).
@@ -157,8 +236,8 @@
       unify: $(prefix + "-unify") ? $(prefix + "-unify").checked : true,
       rename_file: $(prefix + "-rename") ? $(prefix + "-rename").checked : false,
       create_new_file: $(prefix + "-create-new") ? $(prefix + "-create-new").checked : false,
-      layout_enabled: $(prefix + "-layout-enabled") ? $(prefix + "-layout-enabled").checked : false,
-      layout_preset: $(prefix + "-layout-preset") ? $(prefix + "-layout-preset").value : "",
+      layout_enabled: layoutOn,
+      layout_preset: layoutPreset,
       caption: captionOn,
       caption_image: imageOn,
       captions: captions,
@@ -171,7 +250,11 @@
     // Always send overlay lists so the page checkbox wins over Settings.
     // ON  → list (may be empty = no draw this run).
     // OFF → []  → explicit disable for this run (do not fall back to Settings).
-    const caps = flags.caption && Array.isArray(flags.captions) ? flags.captions : [];
+    // With layout ON + role: sparse like MCP (zone owns font). Full cards only when
+    // layout is off or the item has no role (free placement).
+    const layoutOn = typeof flags.layout_enabled !== "undefined" ? !!flags.layout_enabled : !!payload.layout_enabled;
+    let caps = flags.caption && Array.isArray(flags.captions) ? flags.captions : [];
+    caps = captionsForLayoutRequest(caps, layoutOn);
     payload.captions = caps;
     payload.caption_items = caps;
     payload.caption = !!flags.caption && caps.length > 0;
@@ -182,8 +265,12 @@
     if (typeof flags.layout_enabled !== "undefined") {
       payload.layout_enabled = !!flags.layout_enabled;
     }
-    if (flags.layout_preset) {
-      payload.layout_preset = flags.layout_preset;
+    let preset = flags.layout_preset ? String(flags.layout_preset).trim() : "";
+    if (layoutOn && !preset && typeof resolveAutoPresetId === "function") {
+      preset = resolveAutoPresetId() || "";
+    }
+    if (preset) {
+      payload.layout_preset = preset;
     }
     if (typeof flags.create_new_file !== "undefined") {
       payload.create_new_file = !!flags.create_new_file;
@@ -1532,10 +1619,7 @@
         const capSub = capBox.closest(".emis-pipe-sub");
         if (capSub) capSub.classList.toggle("is-off", !capOn);
         if (capOn) {
-          capBox.querySelectorAll("[data-k=font]").forEach(function (sel) {
-            const row = sel.closest(".emis-overlay-card") && sel.closest(".emis-overlay-card").querySelector(".emis-font-custom-row");
-            if (row) row.style.display = sel.value === "custom" ? "" : "none";
-          });
+          syncFontCustomVisibility(capBox);
         }
       }
       const imgOn = $("emis-set-" + ch + "-caption-image") && $("emis-set-" + ch + "-caption-image").checked;
@@ -1655,6 +1739,10 @@
       adaptive_color: false,
       stroke: 0,
       stroke_color: "#000000",
+      stroke_opacity: 100,
+      stroke_alt: "",
+      stroke_color_alt: "",
+      stroke_opacity_alt: "",
       bg: false,
       bg_color: "#000000",
       bg_color_alt: "",
@@ -1683,6 +1771,11 @@
       mode: "relative",
       left: 4,
       top: 4,
+      float_pos: false,
+      float_x_min: -8,
+      float_x_max: 8,
+      float_y_min: -8,
+      float_y_max: 8,
     };
   }
 
@@ -1712,6 +1805,11 @@
       mode: "relative",
       left: 4,
       top: 4,
+      float_pos: false,
+      float_x_min: -8,
+      float_x_max: 8,
+      float_y_min: -8,
+      float_y_max: 8,
     };
   }
 
@@ -1825,7 +1923,11 @@
         text: cardVal(card, "text"),
         role: cardVal(card, "role") || "",
         font: cardVal(card, "font") || "sans",
-        font_custom: cardVal(card, "font_custom"),
+        font_custom: (function () {
+          var f = cardVal(card, "font") || "sans";
+          var c = cardVal(card, "font_custom");
+          return f === "custom" ? c : "";
+        })(),
         bold: cardVal(card, "bold"),
         italic: cardVal(card, "italic"),
         underline: cardVal(card, "underline"),
@@ -1849,7 +1951,9 @@
         })(),
         stroke: cardVal(card, "stroke") || 0,
         stroke_color: cardVal(card, "stroke_color") || "#000000",
+        stroke_opacity: cardVal(card, "stroke_opacity") != null && cardVal(card, "stroke_opacity") !== "" ? Number(cardVal(card, "stroke_opacity")) : 100,
         stroke_alt: (function () { var v = cardVal(card, "stroke_alt"); return v !== "" && v != null && !isNaN(Number(v)) ? Number(v) : ""; })(),
+        stroke_opacity_alt: (function () { var v = cardVal(card, "stroke_opacity_alt"); return v !== "" && v != null && !isNaN(Number(v)) ? Number(v) : ""; })(),
         stroke_color_alt: (function () {
           var auto = card.querySelector('[data-k="auto_alt_colors"]');
           var adaptive = card.querySelector('[data-k="adaptive_color"]');
@@ -1892,6 +1996,11 @@
         mode: cardVal(card, "mode") || "relative",
         left: cardVal(card, "left") != null && cardVal(card, "left") !== "" ? Number(cardVal(card, "left")) : 4,
         top: cardVal(card, "top") != null && cardVal(card, "top") !== "" ? Number(cardVal(card, "top")) : 4,
+        float_pos: !!(card.querySelector("[data-k=float_pos]") && card.querySelector("[data-k=float_pos]").checked),
+        float_x_min: cardVal(card, "float_x_min") != null && cardVal(card, "float_x_min") !== "" ? Number(cardVal(card, "float_x_min")) : -8,
+        float_x_max: cardVal(card, "float_x_max") != null && cardVal(card, "float_x_max") !== "" ? Number(cardVal(card, "float_x_max")) : 8,
+        float_y_min: cardVal(card, "float_y_min") != null && cardVal(card, "float_y_min") !== "" ? Number(cardVal(card, "float_y_min")) : -8,
+        float_y_max: cardVal(card, "float_y_max") != null && cardVal(card, "float_y_max") !== "" ? Number(cardVal(card, "float_y_max")) : 8,
         apply_rot_overlay: !!cardVal(card, "apply_rot_overlay"),
       });
     });
@@ -1932,6 +2041,11 @@
         mode: cardVal(card, "mode") === "fixed" ? "fixed" : "relative",
         left: Number(cardVal(card, "left")),
         top: Number(cardVal(card, "top")),
+        float_pos: !!(card.querySelector("[data-k=float_pos]") && card.querySelector("[data-k=float_pos]").checked),
+        float_x_min: cardVal(card, "float_x_min") != null && cardVal(card, "float_x_min") !== "" ? Number(cardVal(card, "float_x_min")) : -8,
+        float_x_max: cardVal(card, "float_x_max") != null && cardVal(card, "float_x_max") !== "" ? Number(cardVal(card, "float_x_max")) : 8,
+        float_y_min: cardVal(card, "float_y_min") != null && cardVal(card, "float_y_min") !== "" ? Number(cardVal(card, "float_y_min")) : -8,
+        float_y_max: cardVal(card, "float_y_max") != null && cardVal(card, "float_y_max") !== "" ? Number(cardVal(card, "float_y_max")) : 8,
       });
     });
     return out;
@@ -2002,14 +2116,16 @@
         '<button type="button" class="button-link emis-recalc-alt" data-recalc-alt title="Recalculate alternate colors from primary">↻ Recalc</button>' +
         '</span>' +
         '<label><input type="checkbox" data-k="adaptive_color" /> Adaptive color (sample under this text)</label>' +
-        '<p class="description">Client-only: with Auto-pick on, changing primary in the palette updates alternates. Recalc forces a one-shot pick. Adaptive may keep primary, switch to alt, or soft plate ≤20%.</p>' +
+        '<p class="description">Client-only: with Auto-pick on, changing primary in the palette updates alternates. Recalc forces a one-shot pick. Adaptive may keep primary, switch to alt, soft plate ≤20%, or stroke veil (if stroke px > 0) — not soft plate and stroke together.</p>' +
         '</div>' +
         '<div class="emis-color-pair emis-color-pair--stroke">' +
         '<p class="description emis-color-pair__title"><strong>Stroke / outline</strong> — primary always; alternate only if Adaptive is on and primary pair is used</p>' +
-        '<div class="emis-range"><span>Stroke px (primary)</span><label><input type="number" data-k="stroke" min="0" max="20" /></label></div>' +
+        '<div class="emis-range"><span>Stroke px (primary)</span><label><input type="number" data-k="stroke" min="0" max="60" /></label></div>' +
         '<label>Stroke color (primary) <input type="color" data-k="stroke_color" /></label>' +
-        '<div class="emis-range"><span>Stroke px (alternate)</span><label><input type="number" data-k="stroke_alt" min="0" max="20" /></label></div>' +
+        '<div class="emis-range"><span>Stroke opacity % (primary)</span><label><input type="number" data-k="stroke_opacity" min="0" max="100" /></label></div>' +
+        '<div class="emis-range"><span>Stroke px (alternate)</span><label><input type="number" data-k="stroke_alt" min="0" max="60" /></label></div>' +
         '<label>Stroke color (alternate) <input type="color" data-k="stroke_color_alt" /></label>' +
+        '<div class="emis-range"><span>Stroke opacity % (alternate)</span><label><input type="number" data-k="stroke_opacity_alt" min="0" max="100" /></label></div>' +
         '</div>' +
         '<div class="emis-range"><span>Text opacity %</span><label><input type="number" data-k="opacity" min="0" max="100" /></label></div>' +
         '<div class="emis-color-pair emis-color-pair--shadow">' +
@@ -2035,8 +2151,13 @@
         '<div class="emis-range"><span>Radius px</span><label><input type="number" data-k="bg_radius" min="0" max="80" /></label></div>' +
         '<div class="emis-range"><span>Background rotation °</span><label><input type="number" data-k="bg_rotation" min="0" max="360" step="1" /></label></div></div>' +
         '<label>Position <select data-k="mode"><option value="relative">% of image (0–100)</option><option value="fixed">pixels from top-left</option></select></label>' +
-        '<div class="emis-range"><span>Left (% or px)</span><label><input type="number" data-k="left" step="0.1" min="0" max="8000" /></label></div>' +
-        '<div class="emis-range"><span>Top (% or px)</span><label><input type="number" data-k="top" step="0.1" min="0" max="8000" /></label></div>';
+        '<div class="emis-range"><span>Left (% or px)</span><label><input type="number" data-k="left" step="0.1" min="-200" max="8000" /></label></div>' +
+        '<div class="emis-range"><span>Top (% or px)</span><label><input type="number" data-k="top" step="0.1" min="-200" max="8000" /></label></div>' +
+        '<label class="emis-check"><input type="checkbox" data-k="float_pos" /> Floating position (random px each render)</label>' +
+        '<div class="emis-range"><span>Float X min px</span><label><input type="number" data-k="float_x_min" step="1" min="-500" max="500" /></label></div>' +
+        '<div class="emis-range"><span>Float X max px</span><label><input type="number" data-k="float_x_max" step="1" min="-500" max="500" /></label></div>' +
+        '<div class="emis-range"><span>Float Y min px</span><label><input type="number" data-k="float_y_min" step="1" min="-500" max="500" /></label></div>' +
+        '<div class="emis-range"><span>Float Y max px</span><label><input type="number" data-k="float_y_max" step="1" min="-500" max="500" /></label></div>';
       card.querySelector("[data-k=text]").value = d.text;
       const roleEl = card.querySelector("[data-k=role]");
       if (roleEl) {
@@ -2060,6 +2181,7 @@
       }
       card.querySelector("[data-k=font]").value = d.font;
       fillFontSelect(card.querySelector("[data-k=font_custom]"), d.font_custom);
+      bindFontCustomSync(card);
       applyRoleLock(card);
       card.querySelector("[data-k=bold]").checked = !!d.bold;
       card.querySelector("[data-k=italic]").checked = !!d.italic;
@@ -2092,8 +2214,14 @@
       }
       card.querySelector("[data-k=stroke]").value = d.stroke;
       card.querySelector("[data-k=stroke_color]").value = d.stroke_color;
+      if (card.querySelector("[data-k=stroke_opacity]")) {
+        card.querySelector("[data-k=stroke_opacity]").value = d.stroke_opacity != null ? d.stroke_opacity : 100;
+      }
       if (card.querySelector("[data-k=stroke_alt]")) {
         card.querySelector("[data-k=stroke_alt]").value = d.stroke_alt !== "" && d.stroke_alt != null ? d.stroke_alt : "";
+      }
+      if (card.querySelector("[data-k=stroke_opacity_alt]")) {
+        card.querySelector("[data-k=stroke_opacity_alt]").value = d.stroke_opacity_alt !== "" && d.stroke_opacity_alt != null ? d.stroke_opacity_alt : "";
       }
       if (card.querySelector("[data-k=stroke_color_alt]")) {
         var sca = card.querySelector("[data-k=stroke_color_alt]");
@@ -2137,6 +2265,11 @@
       card.querySelector("[data-k=mode]").value = d.mode;
       card.querySelector("[data-k=left]").value = d.left;
       card.querySelector("[data-k=top]").value = d.top;
+      if (card.querySelector("[data-k=float_pos]")) card.querySelector("[data-k=float_pos]").checked = !!d.float_pos;
+      if (card.querySelector("[data-k=float_x_min]")) card.querySelector("[data-k=float_x_min]").value = d.float_x_min != null ? d.float_x_min : -8;
+      if (card.querySelector("[data-k=float_x_max]")) card.querySelector("[data-k=float_x_max]").value = d.float_x_max != null ? d.float_x_max : 8;
+      if (card.querySelector("[data-k=float_y_min]")) card.querySelector("[data-k=float_y_min]").value = d.float_y_min != null ? d.float_y_min : -8;
+      if (card.querySelector("[data-k=float_y_max]")) card.querySelector("[data-k=float_y_max]").value = d.float_y_max != null ? d.float_y_max : 8;
       applyRoleLock(card);
       list.appendChild(card);
     });
@@ -2202,8 +2335,13 @@
         '<div class="emis-range"><span>Shadow blur px</span><label><input type="number" data-k="shadow_blur" min="0" max="40" /></label></div>' +
         '<div class="emis-range"><span>Shadow offset px</span><label><input type="number" data-k="shadow_offset" min="0" max="80" step="1" /></label></div>' +
         '<label>Position <select data-k="mode"><option value="relative">% of image (0–100)</option><option value="fixed">pixels from top-left</option></select></label>' +
-        '<div class="emis-range"><span>Left (% or px)</span><label><input type="number" data-k="left" step="0.1" min="0" max="8000" /></label></div>' +
-        '<div class="emis-range"><span>Top (% or px)</span><label><input type="number" data-k="top" step="0.1" min="0" max="8000" /></label></div>';
+        '<div class="emis-range"><span>Left (% or px)</span><label><input type="number" data-k="left" step="0.1" min="-200" max="8000" /></label></div>' +
+        '<div class="emis-range"><span>Top (% or px)</span><label><input type="number" data-k="top" step="0.1" min="-200" max="8000" /></label></div>' +
+        '<label class="emis-check"><input type="checkbox" data-k="float_pos" /> Floating position (random px each render)</label>' +
+        '<div class="emis-range"><span>Float X min px</span><label><input type="number" data-k="float_x_min" step="1" min="-500" max="500" /></label></div>' +
+        '<div class="emis-range"><span>Float X max px</span><label><input type="number" data-k="float_x_max" step="1" min="-500" max="500" /></label></div>' +
+        '<div class="emis-range"><span>Float Y min px</span><label><input type="number" data-k="float_y_min" step="1" min="-500" max="500" /></label></div>' +
+        '<div class="emis-range"><span>Float Y max px</span><label><input type="number" data-k="float_y_max" step="1" min="-500" max="500" /></label></div>';
       if (card.querySelector("[data-k=role]")) {
         const re = card.querySelector("[data-k=role]");
         re.value = d.role || "";
@@ -2253,6 +2391,11 @@
       card.querySelector("[data-k=mode]").value = d.mode;
       card.querySelector("[data-k=left]").value = d.left;
       card.querySelector("[data-k=top]").value = d.top;
+      if (card.querySelector("[data-k=float_pos]")) card.querySelector("[data-k=float_pos]").checked = !!d.float_pos;
+      if (card.querySelector("[data-k=float_x_min]")) card.querySelector("[data-k=float_x_min]").value = d.float_x_min != null ? d.float_x_min : -8;
+      if (card.querySelector("[data-k=float_x_max]")) card.querySelector("[data-k=float_x_max]").value = d.float_x_max != null ? d.float_x_max : 8;
+      if (card.querySelector("[data-k=float_y_min]")) card.querySelector("[data-k=float_y_min]").value = d.float_y_min != null ? d.float_y_min : -8;
+      if (card.querySelector("[data-k=float_y_max]")) card.querySelector("[data-k=float_y_max]").value = d.float_y_max != null ? d.float_y_max : 8;
       list.appendChild(card);
     });
   }
@@ -2609,6 +2752,33 @@
     }
     engBox.insertAdjacentHTML("beforeend", engHtml);
 
+    // Caption stroke engine — global Imagick quality/speed tradeoff.
+    const strokeBox = group("Caption stroke engine", "stroke-engine", false);
+    const strokeNativeMax = view.stroke_native_max != null ? Number(view.stroke_native_max) : 11;
+    const strokeMethod = view.stroke_thick_method || "native";
+    strokeBox.insertAdjacentHTML(
+      "beforeend",
+      '<p class="description">Controls how thick text outlines are drawn (Imagick). Thin strokes are always fast native. Choose what happens above the threshold.</p>' +
+        '<div class="emis-range"><span>Native stroke up to (px)</span>' +
+        '<label><input type="number" id="emis-set-stroke-native-max" min="0" max="60" value="' +
+        strokeNativeMax +
+        '" /></label></div>' +
+        '<p class="description">Up to this thickness always use fast native Imagick stroke. Recommended: 11 (or higher). Set 60 to force native for all strokes.</p>' +
+        '<label>Method for thicker strokes</label>' +
+        '<select id="emis-set-stroke-thick-method">' +
+        '<option value="native"' +
+        (strokeMethod === "native" ? " selected" : "") +
+        '>★ native — path stroke + fill on top (recommended, fast)</option>' +
+        '<option value="morphology"' +
+        (strokeMethod === "morphology" ? " selected" : "") +
+        ">morphology — dilate alpha mask (smooth halo, medium speed)</option>" +
+        '<option value="ring"' +
+        (strokeMethod === "ring" ? " selected" : "") +
+        ">ring — multi-offset outer ring (legacy, very slow at 10+)</option>" +
+        "</select>" +
+        '<p class="description">Ordered light → heavy. <strong>native</strong> is ImageMagick best practice and matches thin-stroke quality. Use <strong>ring</strong> only if you need a perfectly hollow outline and accept long render times.</p>'
+    );
+
     const defaults = group("Defaults", "defaults", false);
     defaults.insertAdjacentHTML(
       "beforeend",
@@ -2777,7 +2947,7 @@
           '-layout-pull" title="Copy position, size and style from the selected preset into overlays that have matching roles (no page reload).">Pull preset settings</button> ' +
           '<button type="button" class="button emis-layout-create" id="emis-set-' +
           ch +
-          '-layout-create" title="Create missing caption/image overlays for each role in the selected preset (or Auto: first matching). Existing roles are left alone.">Create elements for preset</button>' +
+          '-layout-create" title="Create missing caption/image overlays for each role in the selected preset (or Auto). Existing matching roles keep their text but get font/size/style from the zone.">Create elements for preset</button>' +
           '<label>When Auto <select id="emis-set-' +
           ch +
           '-layout-resolve"><option value="aspect_default">Default for aspect</option><option value="first">First for aspect</option></select></label>' +
@@ -3305,13 +3475,24 @@
     }
   }
 
+  /** Zone active flag: omitted → true (same contract as LayoutApply on the server). */
+  function isLayoutZoneActive(el) {
+    if (!el || typeof el !== "object") return false;
+    if (!Object.prototype.hasOwnProperty.call(el, "active")) return true;
+    return !(el.active === false || el.active === 0 || el.active === "0" || el.active === "");
+  }
+
   /**
    * Copy preset-owned geometry/style into overlay cards whose role matches a zone.
    * Does not touch content (text / url / media_id).
+   * Inactive zones (active=false) are skipped — same as server LayoutApply.
    */
   function applyPresetSettingsToOverlays(listKey, presetId, opts) {
     opts = opts || {};
-    const preset = getFullPresetById(presetId);
+    let preset = opts.preset && typeof opts.preset === "object" ? opts.preset : null;
+    if (!preset || !Array.isArray(preset.elements) || !preset.elements.length) {
+      preset = getFullPresetById(presetId);
+    }
     if (!preset || !Array.isArray(preset.elements) || !preset.elements.length) {
       if (opts.notify) status("No preset elements to apply.", "err");
       return false;
@@ -3320,6 +3501,7 @@
     const imageZones = {};
     preset.elements.forEach(function (el) {
       if (!el || !el.role) return;
+      if (!isLayoutZoneActive(el)) return; // inactive zones: do not Pull styles
       const role = String(el.role || "").trim().toLowerCase();
       if (!role) return;
       const type = String(el.type || "text");
@@ -3375,13 +3557,14 @@
   /** Geometry + type metrics from preset (matches LayoutApply::merge_text_item). */
   var TEXT_ZONE_GEOMETRY_KEYS = [
     "mode", "left", "top", "box_w", "box_h",
+    "float_pos", "float_x_min", "float_x_max", "float_y_min", "float_y_max",
     "font", "font_custom", "bold", "italic", "underline", "size", "color_alt", "adaptive_color",
     "max_chars", "max_lines", "text_direction", "text_overflow", "size_to_content",
     "h_align", "v_align", "letter_spacing", "line_height"
   ];
   /** Full style dump — only for explicit Pull, never on role change alone. */
   var TEXT_ZONE_STYLE_KEYS = [
-    "color", "stroke", "stroke_color", "stroke_alt", "stroke_color_alt", "opacity", "rotation",
+    "color", "stroke", "stroke_color", "stroke_opacity", "stroke_alt", "stroke_color_alt", "stroke_opacity_alt", "opacity", "rotation",
     "shadow", "shadow_angle", "shadow_blur", "shadow_offset",
     "shadow_alt", "shadow_angle_alt", "shadow_blur_alt", "shadow_offset_alt",
     "bg", "bg_color", "bg_color_alt", "bg_opacity", "bg_padding", "bg_radius", "bg_rotation",
@@ -3400,11 +3583,9 @@
       if (!Object.prototype.hasOwnProperty.call(zone, k)) return;
       setCardField(card, k, zone[k], silent);
     });
-    const fontEl = card.querySelector("[data-k=font]");
-    if (fontEl && String(fontEl.value) === "custom") {
-      const row = card.querySelector(".emis-font-custom-row");
-      if (row) row.style.display = "";
-    }
+    // Always re-sync: hide custom file when zone uses a builtin font.
+    bindFontCustomSync(card);
+    syncFontCustomVisibility(card);
     applyRoleLock(card);
   }
 
@@ -3425,6 +3606,15 @@
       setCardField(card, "width", 0, silent);
       setCardField(card, "height", 0, silent);
     }
+    // Floating position (same contract as free image overlays / text zones).
+    if (Object.prototype.hasOwnProperty.call(zone, "float_pos")) {
+      setCardField(card, "float_pos", !!zone.float_pos, silent);
+    }
+    ["float_x_min", "float_x_max", "float_y_min", "float_y_max"].forEach(function (k) {
+      if (Object.prototype.hasOwnProperty.call(zone, k) && zone[k] !== undefined && zone[k] !== null) {
+        setCardField(card, k, zone[k], silent);
+      }
+    });
     // Style (opacity, rotation, shadow…) only on explicit Pull so per-card edits stick
     if (opts.full) {
       const style = zone.item_style && typeof zone.item_style === "object" ? zone.item_style : {};
@@ -3452,10 +3642,11 @@
     if (!presetId) return;
     const preset = getFullPresetById(presetId);
     if (!preset || !Array.isArray(preset.elements)) return;
-        let zone = null;
+    let zone = null;
     for (let i = 0; i < preset.elements.length; i++) {
       const el = preset.elements[i];
       if (!el || String(el.role || "").trim().toLowerCase() !== role) continue;
+      if (!isLayoutZoneActive(el)) continue; // inactive zone must not style the card
       const t = String(el.type || "text");
       if (isImage && (t === "image" || t === "image_set")) {
         zone = el;
@@ -3474,12 +3665,19 @@
 
   /**
    * Create overlay cards for preset roles that are not yet present on this listKey.
-   * Existing roles (text/image) are left alone. New cards get defaults + role + zone style.
+   * Existing matching roles keep text/content but receive font/size/style from the zone
+   * (fixes reload → Create leaving one card on default sans while a new sibling got the preset font).
+   * New cards get defaults + role + zone style.
    * Auto preset → resolveAutoPresetId() (global default → aspect default → first with elements).
    */
   function createMissingPresetElements(listKey, presetId, opts) {
     opts = opts || {};
-    const preset = getFullPresetById(presetId);
+    // Prefer the preset just fetched by the button (opts.preset) — catalog cache
+    // may be thin / without elements and made Create look like a no-op.
+    let preset = opts.preset && typeof opts.preset === "object" ? opts.preset : null;
+    if (!preset || !Array.isArray(preset.elements) || !preset.elements.length) {
+      preset = getFullPresetById(presetId);
+    }
     if (!preset || !Array.isArray(preset.elements) || !preset.elements.length) {
       if (opts.notify) status("No preset elements to create from.", "err");
       return { text: 0, image: 0 };
@@ -3489,6 +3687,7 @@
     const imageZones = [];
     preset.elements.forEach(function (el) {
       if (!el || !el.role) return;
+      if (!isLayoutZoneActive(el)) return; // inactive: do not Create / sync from this zone
       const role = String(el.role || "").trim().toLowerCase();
       if (!role) return;
       const type = String(el.type || "text");
@@ -3515,28 +3714,61 @@
     const imageHave = countRoles(imageItems);
 
     // Track how many we still "owe" per role while walking preset zones in order.
+    // Also mark which existing items already consumed a zone slot (1:1 with zone order).
     const textUsed = Object.assign({}, textHave);
     const imageUsed = Object.assign({}, imageHave);
+    const textSynced = {};
+    const imageSynced = {};
 
     let addedText = 0;
     let addedImage = 0;
+    let syncedText = 0;
+    let syncedImage = 0;
+
+    function applyZoneKeys(item, zone, keys) {
+      keys.forEach(function (k) {
+        if (Object.prototype.hasOwnProperty.call(zone, k) && zone[k] !== undefined && zone[k] !== null) {
+          item[k] = zone[k];
+        }
+      });
+      // FontResolver only uses font_custom when font === "custom".
+      if (item.font && item.font !== "custom") {
+        item.font_custom = "";
+      } else if (item.font === "custom" && zone && zone.font_custom) {
+        item.font_custom = zone.font_custom;
+      }
+    }
+
+    // Match next existing overlay with this role that has not been synced yet.
+    function findNextRoleItem(items, role, syncedMap) {
+      for (let i = 0; i < items.length; i++) {
+        if (String((items[i] && items[i].role) || "").trim().toLowerCase() !== role) continue;
+        if (syncedMap[i]) continue;
+        return i;
+      }
+      return -1;
+    }
 
     textZones.forEach(function (entry) {
       const role = entry.role;
       const have = textUsed[role] || 0;
       if (have > 0) {
         textUsed[role] = have - 1;
+        // Existing role was previously left alone → font/style stayed at defaults after reload.
+        // Sync geometry + typography + style from the zone; keep the user's text content.
+        const idx = findNextRoleItem(textItems, role, textSynced);
+        if (idx >= 0) {
+          applyZoneKeys(textItems[idx], entry.zone, TEXT_ZONE_GEOMETRY_KEYS.concat(TEXT_ZONE_STYLE_KEYS));
+          textSynced[idx] = true;
+          syncedText++;
+        }
         return;
       }
       if (textItems.length >= 8) return;
       const item = textOverlayDefaults();
       item.role = role;
       // Seed geometry/style from the zone so the new card matches the preset.
-      TEXT_ZONE_GEOMETRY_KEYS.concat(TEXT_ZONE_STYLE_KEYS).forEach(function (k) {
-        if (Object.prototype.hasOwnProperty.call(entry.zone, k) && entry.zone[k] !== undefined && entry.zone[k] !== null) {
-          item[k] = entry.zone[k];
-        }
-      });
+      applyZoneKeys(item, entry.zone, TEXT_ZONE_GEOMETRY_KEYS.concat(TEXT_ZONE_STYLE_KEYS));
       if (entry.zone.placeholder && !item.text) {
         item.text = String(entry.zone.placeholder);
       } else if (entry.zone.label && !item.text) {
@@ -3549,27 +3781,38 @@
     imageZones.forEach(function (entry) {
       const role = entry.role;
       const have = imageUsed[role] || 0;
+      const imgKeys = [
+        "mode", "left", "top", "width", "height", "rel_width", "rel_height",
+        "size", "shape", "radius", "scale", "fit_x", "fit_y", "opacity", "rotation",
+        "shadow", "shadow_angle", "shadow_blur", "shadow_offset", "h_align", "v_align",
+        "float_pos", "float_x_min", "float_x_max", "float_y_min", "float_y_max"
+      ];
       if (have > 0) {
         imageUsed[role] = have - 1;
+        const idx = findNextRoleItem(imageItems, role, imageSynced);
+        if (idx >= 0) {
+          applyZoneKeys(imageItems[idx], entry.zone, imgKeys);
+          // item_style from zone when present
+          if (entry.zone.item_style && typeof entry.zone.item_style === "object") {
+            applyZoneKeys(imageItems[idx], entry.zone.item_style, imgKeys);
+          }
+          imageSynced[idx] = true;
+          syncedImage++;
+        }
         return;
       }
       if (imageItems.length >= 8) return;
       const item = imageOverlayDefaults();
       item.role = role;
-      [
-        "mode", "left", "top", "width", "height", "rel_width", "rel_height",
-        "size", "shape", "radius", "scale", "fit_x", "fit_y", "opacity", "rotation",
-        "shadow", "shadow_angle", "shadow_blur", "shadow_offset", "h_align", "v_align"
-      ].forEach(function (k) {
-        if (Object.prototype.hasOwnProperty.call(entry.zone, k) && entry.zone[k] !== undefined && entry.zone[k] !== null) {
-          item[k] = entry.zone[k];
-        }
-      });
+      applyZoneKeys(item, entry.zone, imgKeys);
+      if (entry.zone.item_style && typeof entry.zone.item_style === "object") {
+        applyZoneKeys(item, entry.zone.item_style, imgKeys);
+      }
       imageItems.push(item);
       addedImage++;
     });
 
-    if (addedText === 0 && addedImage === 0) {
+    if (addedText === 0 && addedImage === 0 && syncedText === 0 && syncedImage === 0) {
       if (opts.notify) {
         status("All preset roles already have overlays. Nothing to create.", "ok");
       }
@@ -3579,13 +3822,14 @@
     // Turn on overlay toggles so new items are included in requests.
     const cap = $(listKey + "-caption");
     const capImg = $(listKey + "-caption-image");
-    if (addedText > 0 && cap) cap.checked = true;
-    if (addedImage > 0 && capImg) capImg.checked = true;
+    if ((addedText > 0 || syncedText > 0) && cap) cap.checked = true;
+    if ((addedImage > 0 || syncedImage > 0) && capImg) capImg.checked = true;
 
-    if (addedText > 0) {
+    // Always re-render when we synced existing cards so font/style show up in the UI.
+    if (addedText > 0 || syncedText > 0) {
       renderTextOverlays(listKey, textItems, { expandIndex: textItems.length - 1 });
     }
-    if (addedImage > 0) {
+    if (addedImage > 0 || syncedImage > 0) {
       renderImageOverlays(listKey, imageItems, { expandIndex: imageItems.length - 1 });
     }
 
@@ -3608,11 +3852,13 @@
 
     if (opts.notify) {
       const bits = [];
-      if (addedText) bits.push(addedText + " text");
-      if (addedImage) bits.push(addedImage + " image");
-      status("Created " + bits.join(" + ") + " overlay(s) for preset roles.", "ok");
+      if (addedText) bits.push("created " + addedText + " text");
+      if (addedImage) bits.push("created " + addedImage + " image");
+      if (syncedText) bits.push("synced style on " + syncedText + " text");
+      if (syncedImage) bits.push("synced style on " + syncedImage + " image");
+      status(bits.length ? bits.join("; ") + "." : "Nothing to create.", "ok");
     }
-    return { text: addedText, image: addedImage };
+    return { text: addedText, image: addedImage, syncedText: syncedText, syncedImage: syncedImage };
   }
 
   function bindPresetApplyControls(listKey, presetSel) {
@@ -3663,7 +3909,7 @@
               status("Preset has no zones to apply.", "err");
               return;
             }
-            applyPresetSettingsToOverlays(listKey, pid, { notify: true });
+            applyPresetSettingsToOverlays(listKey, pid, { notify: true, preset: preset });
           })
           .catch(function (err) {
             status((err && err.message) || "Failed to load preset", "err");
@@ -3681,7 +3927,7 @@
       createBtn.id = listKey + "-layout-create";
       createBtn.textContent = "Create elements for preset";
       createBtn.title =
-        "Create missing caption/image overlays for each role in the selected preset (or Auto: first matching). Existing roles are left alone.";
+        "Create missing caption/image overlays for each role in the selected preset (or Auto). Existing matching roles keep their text but get font/size/style from the zone.";
       if (pullBtn && pullBtn.parentNode) {
         pullBtn.parentNode.insertBefore(createBtn, pullBtn.nextSibling);
       } else if (presetSel.parentNode) {
@@ -3708,7 +3954,7 @@
               status("Preset has no zones to create from.", "err");
               return;
             }
-            createMissingPresetElements(listKey, pid, { notify: true });
+            createMissingPresetElements(listKey, pid, { notify: true, preset: preset });
           })
           .catch(function (err) {
             status((err && err.message) || "Failed to load preset", "err");
@@ -4240,6 +4486,80 @@
     }
   }
 
+  /**
+   * Font key "custom" is the only mode that uses font_custom (matches FontResolver).
+   * MCP always sends both explicitly; the admin UI used to leave Custom file visible
+   * for builtins so picking a TTF did nothing until font was also set to custom.
+   */
+  function syncFontCustomVisibility(scope) {
+    const roots = [];
+    if (scope && scope.classList && scope.classList.contains("emis-overlay-card")) {
+      roots.push(scope);
+    } else if (scope && scope.querySelectorAll) {
+      scope.querySelectorAll(".emis-overlay-card").forEach(function (c) {
+        roots.push(c);
+      });
+    }
+    roots.forEach(function (card) {
+      const fontEl = card.querySelector('[data-k="font"]');
+      const row = card.querySelector(".emis-font-custom-row");
+      if (!fontEl || !row) return;
+      row.style.display = String(fontEl.value || "") === "custom" ? "" : "none";
+    });
+    const lzFont = $("emis-lz-font");
+    const lzCustom = $("emis-lz-font-custom");
+    const lzRow =
+      $("emis-lz-font-custom-row") ||
+      (lzCustom && lzCustom.closest ? lzCustom.closest("label") : null);
+    if (lzFont && lzRow) {
+      lzRow.style.display = String(lzFont.value || "") === "custom" ? "" : "none";
+    }
+  }
+
+  function bindFontCustomSync(card) {
+    if (!card || card._emisFontSyncBound) return;
+    card._emisFontSyncBound = true;
+    const fontEl = card.querySelector('[data-k="font"]');
+    const customEl = card.querySelector('[data-k="font_custom"]');
+    if (fontEl) {
+      fontEl.addEventListener("change", function () {
+        if (String(fontEl.value || "") !== "custom" && customEl) {
+          customEl.value = "";
+        }
+        syncFontCustomVisibility(card);
+        previewCaptionChannelFromCard(card);
+      });
+    }
+    if (customEl) {
+      customEl.addEventListener("change", function () {
+        if (customEl.value && fontEl && String(fontEl.value || "") !== "custom") {
+          fontEl.value = "custom";
+        }
+        syncFontCustomVisibility(card);
+        previewCaptionChannelFromCard(card);
+      });
+    }
+    syncFontCustomVisibility(card);
+  }
+
+  function previewCaptionChannelFromCard(card) {
+    if (!card) return;
+    const list = card.closest("[id$='-text-list']");
+    if (!list || !list.id) return;
+    const m = String(list.id).match(/^(.+)-text-list$/);
+    if (!m) return;
+    const listKey = m[1];
+    const ch =
+      listKey.indexOf("pick") >= 0
+        ? "pick"
+        : listKey.indexOf("generate") >= 0
+          ? "generate"
+          : listKey.indexOf("library") >= 0
+            ? "library"
+            : "";
+    if (ch) previewCaptionChannel(ch);
+  }
+
   function fontSelectOptionsHtml() {
     const builtins =
       (catalog && catalog.font_builtins) ||
@@ -4311,6 +4631,7 @@
     if ($("emis-lz-font-custom")) {
       fillFontSelect($("emis-lz-font-custom"), $("emis-lz-font-custom").value);
     }
+    syncFontCustomVisibility(document);
     if (typeof renderLayoutCanvas === "function") {
       try { renderLayoutCanvas(); } catch (e) {}
     }
@@ -4485,6 +4806,53 @@
     node.value = cur;
   }
 
+  function rememberLayoutPreset(id) {
+    try {
+      if (id) window.localStorage.setItem(LAST_LAYOUT_KEY, String(id));
+      else window.localStorage.removeItem(LAST_LAYOUT_KEY);
+    } catch (e) {}
+  }
+
+  function lastLayoutPresetId() {
+    try {
+      return String(window.localStorage.getItem(LAST_LAYOUT_KEY) || "");
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function markLayoutListActive(id) {
+    var list = $("emis-layout-list");
+    if (!list) return;
+    list.querySelectorAll(".emis-layout-row").forEach(function (r) {
+      r.classList.toggle("is-active", !!(id && r.getAttribute("data-layout-id") === id));
+    });
+  }
+
+  function openLastLayoutPreset(full) {
+    var last = lastLayoutPresetId();
+    if (!last || !full || !full.length) return;
+    var found = null;
+    for (var i = 0; i < full.length; i++) {
+      if (full[i] && String(full[i].id) === last) {
+        found = full[i];
+        break;
+      }
+    }
+    if (!found) {
+      rememberLayoutPreset("");
+      return;
+    }
+    var cur = $("emis-layout-id") ? String($("emis-layout-id").value || "") : "";
+    if (cur && cur === last) {
+      markLayoutListActive(last);
+      return;
+    }
+    if (cur && layoutListInited) return;
+    fillLayoutEditor(found);
+    markLayoutListActive(found.id);
+  }
+
   function loadLayoutPresets() {
     const list = $("emis-layout-list");
     if (list) busy("emis-layout-list", true);
@@ -4510,10 +4878,12 @@
           if (!full.length) {
             list.innerHTML = "<p class=\"description\">No presets yet. Click New preset.</p>";
           } else {
+            var activeId = ($("emis-layout-id") && $("emis-layout-id").value) || lastLayoutPresetId();
             full.forEach(function (p) {
               const row = document.createElement("button");
               row.type = "button";
               row.className = "button emis-layout-row";
+              row.setAttribute("data-layout-id", p.id || "");
               row.style.display = "block";
               row.style.marginBottom = "6px";
               row.textContent =
@@ -4522,17 +4892,18 @@
                 (p.aspect || "*") +
                 (p.is_default_for_aspect ? " ★aspect" : "") +
                 (p.is_global_default ? " ★global" : "");
+              if (p.id && p.id === activeId) row.classList.add("is-active");
               row.addEventListener("click", function () {
-                list.querySelectorAll(".emis-layout-row").forEach(function (r) {
-                  r.classList.remove("is-active");
-                });
-                row.classList.add("is-active");
+                rememberLayoutPreset(p.id || "");
+                markLayoutListActive(p.id || "");
                 fillLayoutEditor(p);
               });
               list.appendChild(row);
             });
           }
           busy("emis-layout-list", false);
+          openLastLayoutPreset(full);
+          layoutListInited = true;
         }
         applyPageLayoutFromSettings();
         ["emis-pick", "emis-gen", "emis-lib"].forEach(function (pref) {
@@ -4590,6 +4961,7 @@
       return {
         role: "ingredients",
         type: "image_set",
+        active: true,
         label: "Ingredients",
         placeholder: "Ingredients",
         left: 4,
@@ -4604,6 +4976,11 @@
         max_items: 8,
         wrap: true,
         order: "as_given",
+        float_pos: false,
+        float_x_min: -8,
+        float_x_max: 8,
+        float_y_min: -8,
+        float_y_max: 8,
         item_style: {
           opacity: 100,
           shape: "rect",
@@ -4621,12 +4998,18 @@
       return {
         role: "hero",
         type: "image",
+        active: true,
         label: "Hero",
         placeholder: "Hero image",
         left: 60,
         top: 20,
         box_w: 35,
         box_h: 40,
+        float_pos: false,
+        float_x_min: -8,
+        float_x_max: 8,
+        float_y_min: -8,
+        float_y_max: 8,
         item_style: {
           opacity: 100,
           shape: "rect",
@@ -4645,6 +5028,7 @@
     return {
       role: "title",
       type: "text",
+      active: true,
       label: "Title",
       placeholder: "Title text",
       left: 4,
@@ -4682,6 +5066,11 @@
       v_align: "top",
       letter_spacing: 0,
       line_height: 1.25,
+      float_pos: false,
+      float_x_min: -8,
+      float_x_max: 8,
+      float_y_min: -8,
+      float_y_max: 8,
     };
   }
 
@@ -4768,18 +5157,70 @@
     if (r) r.disabled = layoutHistoryIdx < 0 || layoutHistoryIdx >= layoutHistory.length - 1;
   }
 
+  function layoutStableStringify(v) {
+    if (v == null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) {
+      return "[" + v.map(layoutStableStringify).join(",") + "]";
+    }
+    return (
+      "{" +
+      Object.keys(v)
+        .sort()
+        .map(function (k) {
+          return JSON.stringify(k) + ":" + layoutStableStringify(v[k]);
+        })
+        .join(",") +
+      "}"
+    );
+  }
+
+  function layoutElementsJson(els) {
+    try {
+      return layoutStableStringify(els || []);
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function layoutEditorMatchesSnapshot() {
+    if (!layoutSavedSnapshot) return false;
+    var snap = layoutSavedSnapshot;
+    var id = $("emis-layout-id") ? ($("emis-layout-id").value || "") : "";
+    var name = $("emis-layout-name") ? ($("emis-layout-name").value || "") : "";
+    var aspect = $("emis-layout-aspect") ? ($("emis-layout-aspect").value || "*") : "*";
+    var kind = $("emis-layout-kind") && $("emis-layout-kind").value === "adaptive" ? "adaptive" : "fixed";
+    var defAspect = $("emis-layout-default-aspect") ? !!$("emis-layout-default-aspect").checked : false;
+    var defGlobal = $("emis-layout-default-global") ? !!$("emis-layout-default-global").checked : false;
+    if ((snap.id || "") !== id) return false;
+    if ((snap.name || "") !== name) return false;
+    if ((snap.aspect || "*") !== aspect) return false;
+    if ((snap.kind === "adaptive" ? "adaptive" : "fixed") !== kind) return false;
+    if (!!snap.is_default_for_aspect !== defAspect) return false;
+    if (!!snap.is_global_default !== defGlobal) return false;
+    return layoutElementsJson(layoutElements) === layoutElementsJson(snap.elements);
+  }
+
+  function refreshLayoutPresetDirty() {
+    markLayoutPresetDirty(!layoutEditorMatchesSnapshot());
+  }
+
   function pushLayoutHistory() {
-    if (layoutHistoryLock) return;
+    if (layoutHistoryLock || layoutFormSyncing) return;
     var snap = {
       elements: cloneLayoutElements(layoutElements),
       selected: layoutSelected,
     };
     if (layoutHistoryIdx >= 0 && layoutHistory[layoutHistoryIdx]) {
       var cur = layoutHistory[layoutHistoryIdx];
-      if (
-        cur.selected === snap.selected &&
-        JSON.stringify(cur.elements) === JSON.stringify(snap.elements)
-      ) {
+      var sameEls = layoutElementsJson(cur.elements) === layoutElementsJson(snap.elements);
+      if (sameEls && cur.selected === snap.selected) {
+        updateLayoutHistoryButtons();
+        return;
+      }
+      // Selecting another zone is not an edit — keep one history frame, stay clean.
+      if (sameEls) {
+        cur.selected = snap.selected;
+        persistLayoutHistory();
         updateLayoutHistoryButtons();
         return;
       }
@@ -4793,6 +5234,7 @@
     layoutHistoryIdx = layoutHistory.length - 1;
     updateLayoutHistoryButtons();
     persistLayoutHistory();
+    refreshLayoutPresetDirty();
   }
 
   function applyLayoutHistoryState(state) {
@@ -4811,6 +5253,7 @@
     layoutHistoryLock = false;
     updateLayoutHistoryButtons();
     persistLayoutHistory();
+    refreshLayoutPresetDirty();
   }
 
   function resetLayoutHistory() {
@@ -4897,13 +5340,8 @@
   }
 
   function selectLayoutZone(idx) {
-    // Persist current form into the previously selected zone before switching
-    // so edits (rotation, type-specific fields) do not leak across zones.
-    if (layoutSelected >= 0 && layoutSelected !== idx && layoutElements[layoutSelected]) {
-      try {
-        readLayoutZoneFormIntoState();
-      } catch (e) {}
-    }
+    // Do not flush the form here: filling defaults (alt colors, float ranges, …)
+    // was treated as an edit. Zone fields already persist on input/change.
     layoutSelected = idx;
     renderLayoutZoneList();
     renderLayoutZoneForm();
@@ -4924,12 +5362,15 @@
       btn.className = "emis-layout-zone-chip" + (i === layoutSelected ? " is-selected" : "");
       btn.dataset.index = String(i);
       var type = el.type || "text";
+      var isActive = el.active !== false && el.active !== 0 && el.active !== "0";
+      if (!isActive) btn.className += " is-inactive";
       btn.innerHTML =
         '<span class="emis-layout-zone-chip__type">' +
         type +
         '</span> <strong>' +
         (el.role || "—") +
-        "</strong>";
+        "</strong>" +
+        (isActive ? "" : ' <em class="emis-layout-zone-chip__off">off</em>');
       btn.addEventListener("click", function () {
         selectLayoutZone(i);
       });
@@ -5015,19 +5456,91 @@
 
   function markLayoutPresetDirty(on) {
     layoutPresetDirty = on !== false;
-    var el = $("emis-layout-unsaved");
-    if (el) {
-      el.hidden = !layoutPresetDirty;
-      el.textContent = layoutPresetDirty ? "Unsaved changes — not in preset yet" : "";
-    }
     var btn = $("emis-layout-save");
     if (btn) {
       if (layoutPresetDirty) btn.classList.add("emis-save-needs-attention");
       else btn.classList.remove("emis-save-needs-attention");
+      btn.title = layoutPresetDirty ? "Unsaved changes — not in preset yet" : "";
     }
+    var el = $("emis-layout-unsaved");
+    if (el) el.setAttribute("aria-hidden", layoutPresetDirty ? "false" : "true");
+    updateLayoutResetButton();
   }
   function clearLayoutPresetDirty() {
     markLayoutPresetDirty(false);
+  }
+
+  function updateLayoutResetButton() {
+    var btn = $("emis-layout-reset");
+    if (!btn) return;
+    btn.disabled = !layoutPresetDirty || !layoutSavedSnapshot;
+  }
+
+  function captureLayoutSavedSnapshot(fromPreset) {
+    if (fromPreset && typeof fromPreset === "object") {
+      layoutSavedSnapshot = {
+        id: fromPreset.id || "",
+        name: fromPreset.name || "",
+        aspect: fromPreset.aspect || "*",
+        kind: fromPreset.kind === "adaptive" ? "adaptive" : "fixed",
+        is_default_for_aspect: !!fromPreset.is_default_for_aspect,
+        is_global_default: !!fromPreset.is_global_default,
+        elements: cloneLayoutElements(Array.isArray(fromPreset.elements) ? fromPreset.elements : []),
+        selected: Array.isArray(fromPreset.elements) && fromPreset.elements.length ? 0 : -1,
+      };
+    } else {
+      // Capture current editor fields + zones (call after successful save).
+      if (layoutSelected >= 0 && typeof readLayoutZoneFormIntoState === "function") {
+        try { readLayoutZoneFormIntoState(); } catch (e) {}
+      }
+      layoutSavedSnapshot = {
+        id: $("emis-layout-id") ? ($("emis-layout-id").value || "") : "",
+        name: $("emis-layout-name") ? ($("emis-layout-name").value || "") : "",
+        aspect: $("emis-layout-aspect") ? ($("emis-layout-aspect").value || "*") : "*",
+        kind: $("emis-layout-kind") && $("emis-layout-kind").value === "adaptive" ? "adaptive" : "fixed",
+        is_default_for_aspect: $("emis-layout-default-aspect") ? !!$("emis-layout-default-aspect").checked : false,
+        is_global_default: $("emis-layout-default-global") ? !!$("emis-layout-default-global").checked : false,
+        elements: cloneLayoutElements(layoutElements),
+        selected: layoutSelected,
+      };
+    }
+    updateLayoutResetButton();
+  }
+
+  function restoreLayoutSavedSnapshot() {
+    if (!layoutSavedSnapshot) {
+      status("Nothing to reset — open or save a preset first", "err");
+      return;
+    }
+    var snap = layoutSavedSnapshot;
+    layoutSlugManual = !!snap.id;
+    if ($("emis-layout-id")) $("emis-layout-id").value = snap.id || "";
+    if ($("emis-layout-name")) $("emis-layout-name").value = snap.name || "";
+    if ($("emis-layout-aspect")) $("emis-layout-aspect").value = snap.aspect || "*";
+    if ($("emis-layout-kind")) $("emis-layout-kind").value = snap.kind === "adaptive" ? "adaptive" : "fixed";
+    if ($("emis-layout-default-aspect")) $("emis-layout-default-aspect").checked = !!snap.is_default_for_aspect;
+    if ($("emis-layout-default-global")) $("emis-layout-default-global").checked = !!snap.is_global_default;
+    layoutElements = cloneLayoutElements(snap.elements);
+    layoutSelected = typeof snap.selected === "number" ? snap.selected : -1;
+    if (layoutSelected >= layoutElements.length) layoutSelected = layoutElements.length - 1;
+    if (layoutSelected < -1) layoutSelected = -1;
+    // Drop undo stack back to this saved baseline
+    layoutHistoryKey = layoutHistoryStoreKey(snap.id || "");
+    layoutHistory = [
+      {
+        elements: cloneLayoutElements(layoutElements),
+        selected: layoutSelected,
+      },
+    ];
+    layoutHistoryIdx = 0;
+    persistLayoutHistory();
+    syncLayoutJsonFromState();
+    renderLayoutZoneList();
+    renderLayoutZoneForm();
+    renderLayoutCanvas();
+    updateLayoutHistoryButtons();
+    clearLayoutPresetDirty();
+    status("Reset to last saved version", "ok");
   }
 
   function bindLayoutAltColors() {
@@ -5064,10 +5577,46 @@
   }
 
 
+
+  function isLayoutPlaceholderUrl(s) {
+    s = String(s || "").trim();
+    if (!s) return false;
+    return /^https?:\/\//i.test(s) || s.indexOf("data:image/") === 0;
+  }
+
+  function updatePlaceholderFieldForType(type) {
+    var lab = $("emis-lz-placeholder-label");
+    var inp = $("emis-lz-placeholder");
+    var hint = $("emis-lz-placeholder-hint");
+    type = type || "text";
+    if (type === "image" || type === "image_set") {
+      if (lab) lab.textContent = "Placeholder URL (canvas preview)";
+      if (inp) {
+        inp.type = "url";
+        inp.placeholder = "https://example.com/sample.jpg";
+      }
+      if (hint) {
+        hint.textContent =
+          type === "image_set"
+            ? "Paste an image URL — canvas shows it in each slot (same idea as sample text for text zones)."
+            : "Paste an image URL — canvas shows the picture so you can judge crop, size and placement.";
+      }
+    } else {
+      if (lab) lab.textContent = "Placeholder (canvas preview)";
+      if (inp) {
+        inp.type = "text";
+        inp.placeholder = "Type sample text to preview wrap / expand";
+      }
+      if (hint) hint.textContent = "";
+    }
+  }
+
   function renderLayoutZoneForm() {
     bindLayoutAltColors();
     var form = $("emis-layout-zone-form");
     if (!form) return;
+    layoutFormSyncing = true;
+    try {
     if (layoutSelected < 0 || !layoutElements[layoutSelected]) {
       form.hidden = true;
       return;
@@ -5076,6 +5625,10 @@
     var el = layoutElements[layoutSelected];
     var type = el.type || "text";
     var role = el.role || "";
+    if ($("emis-lz-active")) {
+      // Default true when property missing (legacy presets).
+      $("emis-lz-active").checked = el.active !== false && el.active !== 0 && el.active !== "0";
+    }
     var known = ["title", "subtitle", "time", "cta", "badge", "ingredient", "ingredients", "hero"];
     var roleSel = $("emis-lz-role");
     var customWrap = $("emis-lz-role-custom-wrap");
@@ -5089,11 +5642,17 @@
     }
     $("emis-lz-type").value = type;
     $("emis-lz-label").value = el.label || "";
+    updatePlaceholderFieldForType(type);
     if ($("emis-lz-placeholder")) $("emis-lz-placeholder").value = el.placeholder || "";
     $("emis-lz-left").value = el.left != null ? el.left : 4;
     $("emis-lz-top").value = el.top != null ? el.top : 4;
     $("emis-lz-box-w").value = el.box_w != null ? el.box_w : "";
     $("emis-lz-box-h").value = el.box_h != null ? el.box_h : "";
+    if ($("emis-lz-float-pos")) $("emis-lz-float-pos").checked = !!el.float_pos;
+    if ($("emis-lz-float-x-min")) $("emis-lz-float-x-min").value = el.float_x_min != null ? el.float_x_min : -8;
+    if ($("emis-lz-float-x-max")) $("emis-lz-float-x-max").value = el.float_x_max != null ? el.float_x_max : 8;
+    if ($("emis-lz-float-y-min")) $("emis-lz-float-y-min").value = el.float_y_min != null ? el.float_y_min : -8;
+    if ($("emis-lz-float-y-max")) $("emis-lz-float-y-max").value = el.float_y_max != null ? el.float_y_max : 8;
     $("emis-lz-text-fields").hidden = type !== "text";
     if ($("emis-lz-image-fields")) {
       $("emis-lz-image-fields").hidden = type !== "image" && type !== "image_set";
@@ -5110,16 +5669,23 @@
         if (!$("emis-lz-font").value) $("emis-lz-font").value = "sans";
       }
       if ($("emis-lz-font-custom")) {
-        fillFontSelect($("emis-lz-font-custom"), el.font_custom || "");
+        // Only restore custom file when font key is custom; otherwise leave empty
+        // so a later read cannot promote mono → custom.
+        var fontKey = el.font || "sans";
+        fillFontSelect($("emis-lz-font-custom"), fontKey === "custom" ? (el.font_custom || "") : "");
       }
+      // custom file only applies when font === "custom" (same as MCP / FontResolver).
+      syncFontCustomVisibility();
       $("emis-lz-bold").checked = !!el.bold;
       $("emis-lz-italic").checked = !!el.italic;
       if ($("emis-lz-underline")) $("emis-lz-underline").checked = !!el.underline;
       if ($("emis-lz-opacity")) $("emis-lz-opacity").value = el.opacity != null ? el.opacity : 100;
       if ($("emis-lz-stroke")) $("emis-lz-stroke").value = el.stroke != null ? el.stroke : 0;
       if ($("emis-lz-stroke-color")) $("emis-lz-stroke-color").value = el.stroke_color || "#000000";
+      if ($("emis-lz-stroke-opacity")) $("emis-lz-stroke-opacity").value = el.stroke_opacity != null ? el.stroke_opacity : 100;
       if ($("emis-lz-stroke-alt")) $("emis-lz-stroke-alt").value = el.stroke_alt !== "" && el.stroke_alt != null ? el.stroke_alt : "";
       if ($("emis-lz-stroke-color-alt")) $("emis-lz-stroke-color-alt").value = el.stroke_color_alt || suggestAltFill(el.stroke_color || "#000000");
+      if ($("emis-lz-stroke-opacity-alt")) $("emis-lz-stroke-opacity-alt").value = el.stroke_opacity_alt !== "" && el.stroke_opacity_alt != null ? el.stroke_opacity_alt : "";
       if ($("emis-lz-rotation")) $("emis-lz-rotation").value = el.rotation != null ? el.rotation : 0;
       if ($("emis-lz-apply-rot-bg")) $("emis-lz-apply-rot-bg").checked = !!el.apply_rot_overlay;
       if ($("emis-lz-shadow")) $("emis-lz-shadow").value = el.shadow != null ? el.shadow : 0;
@@ -5183,11 +5749,15 @@
     var title = $("emis-layout-zone-form-title");
     if (title) title.textContent = "Zone " + (layoutSelected + 1) + " · " + (el.role || type);
     updateLayoutZoneConditionalFields(el);
+    } finally {
+      layoutFormSyncing = false;
+    }
   }
 
   function updateLayoutZoneConditionalFields(el) {
     el = el || (layoutSelected >= 0 ? layoutElements[layoutSelected] : null) || {};
     var type = el.type || ($("emis-lz-type") && $("emis-lz-type").value) || "text";
+    updatePlaceholderFieldForType(type);
     var overflow = $("emis-lz-text-overflow") ? $("emis-lz-text-overflow").value : (el.text_overflow || "wrap");
     var isWrap = overflow !== "expand";
     var maxCharsLab = $("emis-lz-wrap-limits-max-chars");
@@ -5221,6 +5791,11 @@
   function readLayoutZoneFormIntoState() {
     if (layoutSelected < 0 || !layoutElements[layoutSelected]) return;
     var el = layoutElements[layoutSelected];
+    if ($("emis-lz-active")) {
+      el.active = !!$("emis-lz-active").checked;
+    } else if (el.active === undefined) {
+      el.active = true;
+    }
     var roleSel = $("emis-lz-role").value;
     el.role =
       roleSel === "custom"
@@ -5239,6 +5814,15 @@
     var bh = parseFloat($("emis-lz-box-h").value);
     el.box_w = isNaN(bw) ? null : bw;
     el.box_h = isNaN(bh) ? null : bh;
+    el.float_pos = $("emis-lz-float-pos") ? !!$("emis-lz-float-pos").checked : !!el.float_pos;
+    el.float_x_min = $("emis-lz-float-x-min") && $("emis-lz-float-x-min").value !== "" ? parseInt($("emis-lz-float-x-min").value, 10) : -8;
+    el.float_x_max = $("emis-lz-float-x-max") && $("emis-lz-float-x-max").value !== "" ? parseInt($("emis-lz-float-x-max").value, 10) : 8;
+    el.float_y_min = $("emis-lz-float-y-min") && $("emis-lz-float-y-min").value !== "" ? parseInt($("emis-lz-float-y-min").value, 10) : -8;
+    el.float_y_max = $("emis-lz-float-y-max") && $("emis-lz-float-y-max").value !== "" ? parseInt($("emis-lz-float-y-max").value, 10) : 8;
+    if (isNaN(el.float_x_min)) el.float_x_min = -8;
+    if (isNaN(el.float_x_max)) el.float_x_max = 8;
+    if (isNaN(el.float_y_min)) el.float_y_min = -8;
+    if (isNaN(el.float_y_max)) el.float_y_max = 8;
     if (el.type === "text") {
       el.size = parseInt($("emis-lz-size").value, 10) || 28;
       el.color = $("emis-lz-color").value || "#ffffff";
@@ -5246,14 +5830,24 @@
       el.adaptive_color = $("emis-lz-adaptive-color") ? !!$("emis-lz-adaptive-color").checked : !!el.adaptive_color;
       el.font = $("emis-lz-font").value || "sans";
       el.font_custom = $("emis-lz-font-custom") ? $("emis-lz-font-custom").value || "" : "";
+      // FontResolver only uses font_custom when font === "custom".
+      // If the user picked a builtin (mono/sans/…), keep that choice and drop leftover custom file.
+      // (Old auto-promote to "custom" made Mono snap back to custom whenever font_custom had a value.)
+      if (el.font !== "custom") {
+        el.font_custom = "";
+        if ($("emis-lz-font-custom")) $("emis-lz-font-custom").value = "";
+      }
       el.bold = $("emis-lz-bold").checked;
       el.italic = $("emis-lz-italic").checked;
       el.underline = $("emis-lz-underline") ? $("emis-lz-underline").checked : !!el.underline;
       el.opacity = $("emis-lz-opacity") ? parseInt($("emis-lz-opacity").value, 10) || 0 : 100;
       el.stroke = $("emis-lz-stroke") ? parseInt($("emis-lz-stroke").value, 10) || 0 : 0;
       el.stroke_color = $("emis-lz-stroke-color") ? $("emis-lz-stroke-color").value || "#000000" : "#000000";
+      el.stroke_opacity = $("emis-lz-stroke-opacity") ? parseInt($("emis-lz-stroke-opacity").value, 10) : 100;
+      if (isNaN(el.stroke_opacity)) el.stroke_opacity = 100;
       el.stroke_alt = $("emis-lz-stroke-alt") && $("emis-lz-stroke-alt").value !== "" ? parseInt($("emis-lz-stroke-alt").value, 10) : "";
       el.stroke_color_alt = $("emis-lz-stroke-color-alt") ? $("emis-lz-stroke-color-alt").value || "" : (el.stroke_color_alt || "");
+      el.stroke_opacity_alt = $("emis-lz-stroke-opacity-alt") && $("emis-lz-stroke-opacity-alt").value !== "" ? parseInt($("emis-lz-stroke-opacity-alt").value, 10) : "";
       el.rotation = $("emis-lz-rotation") ? parseFloat($("emis-lz-rotation").value) || 0 : 0;
       el.apply_rot_overlay = $("emis-lz-apply-rot-bg") ? $("emis-lz-apply-rot-bg").checked : !!el.apply_rot_overlay;
       el.shadow = $("emis-lz-shadow") ? parseInt($("emis-lz-shadow").value, 10) || 0 : 0;
@@ -5360,8 +5954,21 @@
     return {
       color: pick(el.color, el.color_alt, "#ffffff"),
       bg_color: pick(el.bg_color, el.bg_color_alt, "#000000"),
-      stroke: Number(pick(el.stroke, el.stroke_alt, 0)) || 0,
+      stroke: (function () {
+        if (useAlt && el.stroke_alt !== undefined && el.stroke_alt !== null && el.stroke_alt !== "" && Number(el.stroke_alt) > 0) {
+          return Number(el.stroke_alt) || 0;
+        }
+        return Number(el.stroke) || 0;
+      })(),
       stroke_color: pick(el.stroke_color, el.stroke_color_alt, "#000000"),
+      stroke_opacity: (function () {
+        if (useAlt && el.stroke_opacity_alt !== undefined && el.stroke_opacity_alt !== null && el.stroke_opacity_alt !== "") {
+          var va = Number(el.stroke_opacity_alt);
+          return isNaN(va) ? 100 : va;
+        }
+        var v = Number(el.stroke_opacity);
+        return isNaN(v) ? 100 : v;
+      })(),
       shadow: Number(pick(el.shadow, el.shadow_alt, 0)) || 0,
       shadow_angle: Number(pick(el.shadow_angle, el.shadow_angle_alt, 135)),
       shadow_blur: Number(pick(el.shadow_blur, el.shadow_blur_alt, 0)) || 0,
@@ -5626,7 +6233,18 @@
         label.className = "emis-layout-canvas__label" + (isVertical ? " is-stacked" : "");
         label.textContent = lines.join("\n");
         var st = layoutZonePreviewStyle(el);
-        if (st.color) label.style.color = st.color;
+        // Fill opacity on color only (never label.style.opacity — that would also dim stroke).
+        var fillOp = Math.max(0, Math.min(100, el.opacity != null ? Number(el.opacity) : 100)) / 100;
+        var fillCol = st.color || "#ffffff";
+        if (fillOp < 0.999 && /^#([0-9a-fA-F]{6})$/.test(fillCol)) {
+          var fh = fillCol.slice(1);
+          label.style.color = "rgba(" + parseInt(fh.slice(0, 2), 16) + "," + parseInt(fh.slice(2, 4), 16) + "," + parseInt(fh.slice(4, 6), 16) + "," + fillOp + ")";
+        } else {
+          label.style.color = fillCol;
+          if (fillOp < 0.999) label.style.opacity = String(fillOp);
+          else label.style.opacity = "1";
+        }
+        if (fillOp >= 0.999) label.style.opacity = "1";
         label.style.fontSize = previewPx + "px";
         if (el.bold) label.style.fontWeight = "700";
         if (el.italic) label.style.fontStyle = "italic";
@@ -5642,16 +6260,34 @@
         } else {
           label.style.fontFamily = "system-ui, -apple-system, 'Segoe UI', sans-serif";
         }
-        if (el.opacity != null) label.style.opacity = Math.max(0, Math.min(100, Number(el.opacity))) / 100;
         var strokePx = Math.max(0, Number(st.stroke) || 0);
         var strokeCol = st.stroke_color || "#000000";
-        var shadows = [];
-        if (strokePx > 0) {
+        var strokeOp = Math.max(0, Math.min(100, Number(st.stroke_opacity) != null && !isNaN(Number(st.stroke_opacity)) ? Number(st.stroke_opacity) : 100)) / 100;
+        var strokeShadows = [];
+        var dropShadows = [];
+        // webkitTextStroke ignores alpha — outline via text-shadow on a dedicated underlay.
+        label.style.webkitTextStroke = "0 transparent";
+        function emisHexRgba(hex, a) {
+          if (/^#([0-9a-fA-F]{6})$/.test(hex)) {
+            var hh = hex.slice(1);
+            return "rgba(" + parseInt(hh.slice(0, 2), 16) + "," + parseInt(hh.slice(2, 4), 16) + "," + parseInt(hh.slice(4, 6), 16) + "," + a + ")";
+          }
+          if (/^#([0-9a-fA-F]{3})$/.test(hex)) {
+            var h3 = hex.slice(1);
+            return "rgba(" + parseInt(h3[0] + h3[0], 16) + "," + parseInt(h3[1] + h3[1], 16) + "," + parseInt(h3[2] + h3[2], 16) + "," + a + ")";
+          }
+          return hex;
+        }
+        if (strokePx > 0 && strokeOp > 0) {
           var sw = Math.max(0.6, strokePx * Math.max(0.35, previewScale));
-          [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (d) {
-            shadows.push(d[0] * sw + "px " + d[1] * sw + "px 0 " + strokeCol);
-          });
-          label.style.webkitTextStroke = sw + "px " + strokeCol;
+          var strokeCss = emisHexRgba(strokeCol, strokeOp);
+          var steps = Math.max(1, Math.ceil(sw));
+          for (var rad = 1; rad <= steps; rad++) {
+            var rr = (sw * rad) / steps;
+            [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (d) {
+              strokeShadows.push((d[0] * rr).toFixed(2) + "px " + (d[1] * rr).toFixed(2) + "px 0 " + strokeCss);
+            });
+          }
         }
         var sh = Math.max(0, Number(st.shadow) || 0);
         if (sh > 0) {
@@ -5660,11 +6296,14 @@
           var blur = Math.max(0, Number(st.shadow_blur) || 0) * Math.max(0.35, previewScale);
           var ox = Math.cos(ang) * dist;
           var oy = Math.sin(ang) * dist;
-          var alpha = (sh / 100) * 0.65;
-          shadows.push(ox.toFixed(1) + "px " + oy.toFixed(1) + "px " + blur.toFixed(1) + "px rgba(0,0,0," + alpha.toFixed(3) + ")");
+          var alpha = (sh / 100) * 0.65 * fillOp;
+          dropShadows.push(ox.toFixed(1) + "px " + oy.toFixed(1) + "px " + blur.toFixed(1) + "px rgba(0,0,0," + alpha.toFixed(3) + ")");
         }
-        if (shadows.length) label.style.textShadow = shadows.join(", ");
+        label.style.position = "relative";
+        label.style.zIndex = "1";
+        if (dropShadows.length) label.style.textShadow = dropShadows.join(", ");
         else label.style.textShadow = "none";
+        // strokeShadows kept for underlay after final typography styles
         var ls = Number(el.letter_spacing);
         if (!isNaN(ls) && ls !== 0) label.style.letterSpacing = ls * Math.max(0.35, previewScale) + "px";
         else label.style.letterSpacing = "";
@@ -5678,6 +6317,28 @@
           label.style.transformOrigin = "center center";
         }
 
+        if (strokeShadows && strokeShadows.length) {
+          var strokeLab = document.createElement("div");
+          strokeLab.className = "emis-layout-canvas__stroke";
+          strokeLab.textContent = label.textContent;
+          strokeLab.setAttribute("aria-hidden", "true");
+          strokeLab.style.cssText = label.style.cssText;
+          strokeLab.style.position = "absolute";
+          strokeLab.style.left = "0";
+          strokeLab.style.top = "0";
+          strokeLab.style.width = "100%";
+          strokeLab.style.height = "100%";
+          strokeLab.style.margin = "0";
+          strokeLab.style.padding = label.style.padding || "0";
+          strokeLab.style.color = "transparent";
+          strokeLab.style.webkitTextFillColor = "transparent";
+          strokeLab.style.opacity = "1";
+          strokeLab.style.textShadow = strokeShadows.join(", ");
+          strokeLab.style.pointerEvents = "none";
+          strokeLab.style.zIndex = "0";
+          textShell.style.position = "relative";
+          textShell.appendChild(strokeLab);
+        }
         textShell.appendChild(label);
         frame.appendChild(textShell);
         zone.appendChild(frame);
@@ -5769,7 +6430,29 @@
         }
         var label = document.createElement("span");
         label.className = "emis-layout-canvas__label";
-        label.textContent = ph || el.label || el.role || type;
+        if (isLayoutPlaceholderUrl(ph) && (type === "image" || type === "image_set")) {
+          // Same role as text placeholder: show real content on canvas so placement is clear.
+          zone.classList.add("has-preview-img");
+          if (type === "image") {
+            var prevImg = document.createElement("img");
+            prevImg.className = "emis-layout-canvas__preview-img";
+            prevImg.src = ph;
+            prevImg.alt = el.label || el.role || "preview";
+            prevImg.draggable = false;
+            prevImg.addEventListener("error", function () {
+              prevImg.style.display = "none";
+              label.textContent = ph || el.label || el.role || type;
+            });
+            zone.appendChild(prevImg);
+            label.textContent = "";
+            label.classList.add("is-overlay-caption");
+            label.textContent = el.label || el.role || "";
+          } else {
+            label.textContent = el.label || el.role || type;
+          }
+        } else {
+          label.textContent = ph || el.label || el.role || type;
+        }
         zone.appendChild(label);
       }
       if (type === "image_set") {
@@ -5799,6 +6482,14 @@
           slot.style.top = box.h > 0 ? (st / box.h) * 100 + "%" : "0";
           slot.style.width = box.w > 0 ? (slotW / box.w) * 100 + "%" : "20%";
           slot.style.height = box.h > 0 ? (slotH / box.h) * 100 + "%" : "40%";
+          if (isLayoutPlaceholderUrl(ph)) {
+            var slotImg = document.createElement("img");
+            slotImg.className = "emis-layout-canvas__preview-img";
+            slotImg.src = ph;
+            slotImg.alt = "slot";
+            slotImg.draggable = false;
+            slot.appendChild(slotImg);
+          }
           zone.appendChild(slot);
         }
       }
@@ -5831,8 +6522,9 @@
     var dy = ((ev.clientY - layoutDrag.startY) / layoutDrag.rectH) * 100;
     var mode = layoutDrag.mode || "move";
     if (mode === "move") {
-      var nl = Math.max(0, Math.min(98, layoutDrag.origLeft + dx));
-      var nt = Math.max(0, Math.min(98, layoutDrag.origTop + dy));
+      // Allow moving past canvas edges in all directions (negative / >100 %).
+      var nl = layoutDrag.origLeft + dx;
+      var nt = layoutDrag.origTop + dy;
       el.left = Math.round(nl * 10) / 10;
       el.top = Math.round(nt * 10) / 10;
       if ($("emis-lz-left")) $("emis-lz-left").value = el.left;
@@ -5857,11 +6549,20 @@
   }
 
   function onLayoutCanvasUp() {
-    if (layoutDrag) {
-      layoutDrag = null;
-      renderLayoutZoneForm();
-      pushLayoutHistory();
+    if (!layoutDrag) return;
+    var drag = layoutDrag;
+    layoutDrag = null;
+    renderLayoutZoneForm();
+    var el = layoutElements[drag.index];
+    var moved = false;
+    if (el) {
+      if (drag.mode === "move") {
+        moved = el.left !== drag.origLeft || el.top !== drag.origTop;
+      } else {
+        moved = el.box_w !== drag.origW || el.box_h !== drag.origH;
+      }
     }
+    if (moved) pushLayoutHistory();
   }
 
   function slugifyLayoutName(name) {
@@ -5878,6 +6579,7 @@
   function fillLayoutEditor(p) {
     clearLayoutPresetDirty();
     p = p || {};
+    if (p.id) rememberLayoutPreset(p.id);
     layoutSlugManual = !!(p.id);
     $("emis-layout-id").value = p.id || "";
     $("emis-layout-name").value = p.name || "";
@@ -5887,8 +6589,20 @@
     $("emis-layout-default-global").checked = !!p.is_global_default;
     var els = Array.isArray(p.elements) ? p.elements : [];
     var sel = els.length ? 0 : -1;
+    // Baseline for Reset = last saved / loaded server preset (not local undo stack).
+    captureLayoutSavedSnapshot(p);
     // restore per-preset undo stack from localStorage (survives reload)
     loadLayoutHistoryForKey(p.id || "", els, sel);
+    // If local undo stack rehydrated a different state than the saved preset, mark dirty
+    // so Reset becomes available.
+    try {
+      if (
+        layoutSavedSnapshot &&
+        JSON.stringify(layoutElements) !== JSON.stringify(layoutSavedSnapshot.elements)
+      ) {
+        markLayoutPresetDirty(true);
+      }
+    } catch (e) {}
   }
 
   function bindLayoutPage() {
@@ -5945,6 +6659,50 @@
       layoutSlugManual = false;
       if ($("emis-layout-id")) $("emis-layout-id").value = slugifyLayoutName("New preset");
     });
+    on("emis-layout-duplicate", "click", function () {
+      if (layoutSelected >= 0 && typeof readLayoutZoneFormIntoState === "function") {
+        try { readLayoutZoneFormIntoState(); } catch (e) {}
+      }
+      var nameVal = $("emis-layout-name") ? ($("emis-layout-name").value || "").trim() : "";
+      var idVal = $("emis-layout-id") ? ($("emis-layout-id").value || "").trim() : "";
+      var baseName = nameVal || idVal || "Preset";
+      var copyName = baseName.replace(/\s*\(copy(?:\s*\d+)?\)\s*$/i, "") + " (copy)";
+      var copyId = slugifyLayoutName(copyName);
+      // Avoid clobbering an existing id in the current catalog.
+      var used = {};
+      (layoutPresetsFull || []).forEach(function (p) {
+        if (p && p.id) used[String(p.id)] = true;
+      });
+      (layoutPresets || []).forEach(function (p) {
+        if (p && p.id) used[String(p.id)] = true;
+      });
+      var n = 2;
+      var tryId = copyId;
+      while (used[tryId]) {
+        tryId = copyId + "-" + n;
+        n += 1;
+      }
+      copyId = tryId;
+      var els;
+      try {
+        els = JSON.parse(JSON.stringify(layoutElements || []));
+      } catch (e) {
+        els = cloneLayoutElements(layoutElements);
+      }
+      fillLayoutEditor({
+        id: copyId,
+        name: copyName,
+        aspect: $("emis-layout-aspect") ? $("emis-layout-aspect").value : "1:1",
+        kind: $("emis-layout-kind") ? $("emis-layout-kind").value : "fixed",
+        is_default_for_aspect: false,
+        is_global_default: false,
+        elements: els,
+      });
+      layoutSlugManual = true;
+      if ($("emis-layout-id")) $("emis-layout-id").value = copyId;
+      markLayoutPresetDirty(true);
+      status("Duplicated as \"" + copyName + "\" — save to keep it", "ok");
+    });
     on("emis-layout-add-text", "click", function () {
       layoutElements.push(layoutDefaultElement("text"));
       setLayoutElements(layoutElements, layoutElements.length - 1);
@@ -5975,6 +6733,74 @@
       setLayoutElements(layoutElements, layoutSelected + 1);
       pushLayoutHistory();
     });
+    on("emis-layout-zone-copy", "click", function () {
+      if (layoutSelected < 0 || !layoutElements[layoutSelected]) {
+        status("Select a zone to copy", "err");
+        return;
+      }
+      try {
+        layoutElementClipboard = JSON.parse(JSON.stringify(layoutElements[layoutSelected]));
+      } catch (e) {
+        layoutElementClipboard = Object.assign({}, layoutElements[layoutSelected]);
+      }
+      if (layoutElementClipboard && layoutElementClipboard.id) delete layoutElementClipboard.id;
+      var role = (layoutElementClipboard && (layoutElementClipboard.role || layoutElementClipboard.type)) || "zone";
+      status("Copied zone \"" + role + "\" — open another preset and paste", "ok");
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(JSON.stringify(layoutElementClipboard)).catch(function () {});
+        }
+      } catch (e2) {}
+    });
+    on("emis-layout-zone-paste", "click", function () {
+      function pasteZone(src) {
+        if (!src || typeof src !== "object") {
+          status("Clipboard is empty — copy a zone first", "err");
+          return;
+        }
+        var copy;
+        try {
+          copy = JSON.parse(JSON.stringify(src));
+        } catch (e) {
+          copy = Object.assign({}, src);
+        }
+        if (copy.id) delete copy.id;
+        copy.left = Math.min(90, (Number(copy.left) || 0) + 3);
+        copy.top = Math.min(90, (Number(copy.top) || 0) + 3);
+        layoutElements.push(copy);
+        setLayoutElements(layoutElements, layoutElements.length - 1);
+        pushLayoutHistory();
+        markLayoutPresetDirty(true);
+        status("Pasted zone into this preset", "ok");
+      }
+      if (layoutElementClipboard) {
+        pasteZone(layoutElementClipboard);
+        return;
+      }
+      // Fallback: system clipboard JSON (cross-tab / after reload)
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard
+          .readText()
+          .then(function (raw) {
+            try {
+              var parsed = JSON.parse(raw);
+              if (parsed && typeof parsed === "object" && (parsed.type || parsed.role)) {
+                layoutElementClipboard = parsed;
+                pasteZone(parsed);
+              } else {
+                status("Clipboard is empty — copy a zone first", "err");
+              }
+            } catch (e) {
+              status("Clipboard is empty — copy a zone first", "err");
+            }
+          })
+          .catch(function () {
+            status("Clipboard is empty — copy a zone first", "err");
+          });
+      } else {
+        status("Clipboard is empty — copy a zone first", "err");
+      }
+    });
     on("emis-layout-zone-delete", "click", function () {
       deleteSelectedLayoutZone();
     });
@@ -5988,6 +6814,12 @@
       "emis-lz-top",
       "emis-lz-box-w",
       "emis-lz-box-h",
+      "emis-lz-active",
+      "emis-lz-float-pos",
+      "emis-lz-float-x-min",
+      "emis-lz-float-x-max",
+      "emis-lz-float-y-min",
+      "emis-lz-float-y-max",
       "emis-lz-size",
       "emis-lz-color",
       "emis-lz-color-alt",
@@ -6002,8 +6834,10 @@
       "emis-lz-opacity",
       "emis-lz-stroke",
       "emis-lz-stroke-color",
+      "emis-lz-stroke-opacity",
       "emis-lz-stroke-alt",
       "emis-lz-stroke-color-alt",
+      "emis-lz-stroke-opacity-alt",
       "emis-lz-rotation",
       "emis-lz-apply-rot-bg",
       "emis-lz-shadow",
@@ -6053,6 +6887,7 @@
       if (!node) return;
       var ev = node.type === "checkbox" || node.tagName === "SELECT" ? "change" : "input";
       node.addEventListener(ev, function () {
+        if (layoutFormSyncing || layoutHistoryLock) return;
         if (id === "emis-lz-role") {
           $("emis-lz-role-custom-wrap").hidden = $("emis-lz-role").value !== "custom";
         }
@@ -6061,6 +6896,23 @@
           renderLayoutZoneForm();
           pushLayoutHistory();
           return;
+        }
+        // Font ↔ custom file: same contract as MCP (custom file only when font === "custom").
+        if (id === "emis-lz-font") {
+          // User chose mono/sans/… — do not keep a stale custom file (would look selected after re-open).
+          if ($("emis-lz-font") && $("emis-lz-font").value !== "custom" && $("emis-lz-font-custom")) {
+            $("emis-lz-font-custom").value = "";
+          }
+        }
+        if (id === "emis-lz-font-custom") {
+          var fc = $("emis-lz-font-custom");
+          // Only promote to custom when the user actively picks a custom file.
+          if (fc && fc.value && $("emis-lz-font") && $("emis-lz-font").value !== "custom") {
+            $("emis-lz-font").value = "custom";
+          }
+        }
+        if (id === "emis-lz-font" || id === "emis-lz-font-custom") {
+          syncFontCustomVisibility();
         }
         readLayoutZoneFormIntoState();
         updateLayoutZoneConditionalFields(layoutElements[layoutSelected]);
@@ -6091,16 +6943,41 @@
       })
         .then(function (res) {
           status(res.message || "Preset saved", "ok");
-          clearLayoutPresetDirty();
+          // Drop local undo stack for this preset so fillLayoutEditor does not
+          // rehydrate pre-save frames and re-mark "Unsaved changes".
+          try {
+            var map = readLayoutHistoryStore();
+            var key = layoutHistoryStoreKey(idVal);
+            if (map && key && map[key]) {
+              delete map[key];
+              writeLayoutHistoryStore(map);
+            }
+          } catch (e) {}
           if (res.preset) {
             upsertFullPreset(res.preset);
             fillLayoutEditor(res.preset);
+          } else {
+            captureLayoutSavedSnapshot(null);
+            resetLayoutHistory();
           }
+          clearLayoutPresetDirty();
           loadLayoutPresets();
         })
         .catch(function (err) {
           status(err.message, "err");
         });
+    });
+    on("emis-layout-reset", "click", function () {
+      if (!layoutSavedSnapshot) {
+        status("Nothing to reset — open or save a preset first", "err");
+        return;
+      }
+      if (!layoutPresetDirty) {
+        status("No changes since last save", "ok");
+        return;
+      }
+      if (!window.confirm("Reset to last saved version? Unsaved edits will be discarded.")) return;
+      restoreLayoutSavedSnapshot();
     });
     on("emis-layout-delete", "click", function () {
       const id = $("emis-layout-id").value;
@@ -6112,6 +6989,7 @@
       request("layout-presets/delete", "POST", { id: id })
         .then(function () {
           status("Deleted", "ok");
+          rememberLayoutPreset("");
           fillLayoutEditor({});
           loadLayoutPresets();
         })
@@ -6637,6 +7515,10 @@
           library: readChannelPipeline("library"),
         },
         history_limit: num("emis-set-history-limit", 50),
+        stroke_native_max: num("emis-set-stroke-native-max", 11),
+        stroke_thick_method: $("emis-set-stroke-thick-method")
+          ? $("emis-set-stroke-thick-method").value
+          : "native",
         debug: $("emis-set-debug").checked,
         credentials: credentials,
       })

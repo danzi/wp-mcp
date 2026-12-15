@@ -6,7 +6,7 @@ namespace EasyMCP\ImageStudio\Domain\Layout;
 /**
  * Sample host under a text zone and optionally switch to alternate colors.
  * Used by per-item adaptive_color (and legacy kind=adaptive presets).
- * Color decision only (fill + optional soft bg ≤20%). Stroke/shadow alts are applied by TextOverlay when used_alt is true.
+ * Color decision: fill + optional soft bg ≤20% OR stroke veil (if stroke>0) — never both. Stroke/shadow alts applied by TextOverlay when used_alt.
  */
 final class LayoutAdaptive {
 
@@ -18,6 +18,12 @@ final class LayoutAdaptive {
 
 	/** Soft plate opacity cap when adaptive enables bg. */
 	public const BG_OPACITY_CAP = 20;
+
+	/** Adaptive stroke veil: minimum outline width in px when stroke path is used. */
+	public const STROKE_WIDTH_MIN = 5;
+
+	/** Max outline width (design-ref px; scaled to host like font size). */
+	public const STROKE_WIDTH_MAX = 60;
 
 	/**
 	 * Decide fill (+ optional soft bg) from sample vs authored primary/alt pairs.
@@ -56,12 +62,15 @@ final class LayoutAdaptive {
 		// Primary already readable → do not touch colors (even if adaptive is on).
 		if ( $c_primary >= self::MIN_CONTRAST && $var < 0.08 ) {
 			return [
-				'color'      => $color,
-				'bg'         => $bg_on,
-				'bg_color'   => $bg_color,
-				'bg_opacity' => $bg_op,
-				'used_alt'   => false,
-				'reason'     => 'primary_ok',
+				'color'          => $color,
+				'bg'             => $bg_on,
+				'bg_color'       => $bg_color,
+				'bg_opacity'     => $bg_op,
+				'used_alt'       => false,
+				'use_stroke'     => false,
+				'stroke'         => isset( $authored['stroke'] ) ? max( 0, (int) $authored['stroke'] ) : 0,
+				'stroke_opacity' => isset( $authored['stroke_opacity'] ) ? max( 0, min( 100, (int) $authored['stroke_opacity'] ) ) : 100,
+				'reason'         => 'primary_ok',
 			];
 		}
 
@@ -79,9 +88,28 @@ final class LayoutAdaptive {
 			}
 		}
 
-		// Still weak / busy zone → soft plate ≤20% (never heavy scrim).
-		$need_bg = ( $c_primary < self::MIN_CONTRAST ) || ( $var > 0.06 && $c_primary < self::MIN_CONTRAST + 0.8 );
-		if ( $need_bg ) {
+		// Still weak / busy zone → either soft plate ≤20% OR stroke veil — never both.
+		$need_help = ( $c_primary < self::MIN_CONTRAST ) || ( $var > 0.06 && $c_primary < self::MIN_CONTRAST + 0.8 );
+		$stroke_w  = isset( $authored['stroke'] ) ? max( 0, (int) $authored['stroke'] ) : 0;
+		$stroke_op = isset( $authored['stroke_opacity'] ) ? max( 0, min( 100, (int) $authored['stroke_opacity'] ) ) : 100;
+		$stroke_op_alt = array_key_exists( 'stroke_opacity_alt', $authored ) && $authored['stroke_opacity_alt'] !== null && $authored['stroke_opacity_alt'] !== ''
+			? max( 0, min( 100, (int) $authored['stroke_opacity_alt'] ) )
+			: '';
+		$use_stroke_veil = false;
+		if ( $need_help && $stroke_w > 0 ) {
+			// Prefer stroke path when outline is authored — do not also enable soft bg.
+			$use_stroke_veil = true;
+			// Thickness at least 5px for adaptive stroke veil.
+			$stroke_w = max( self::STROKE_WIDTH_MIN, min( self::STROKE_WIDTH_MAX, $stroke_w ) );
+			if ( $used_alt && $stroke_op_alt !== '' ) {
+				$stroke_op = max( 0, min( 100, (int) $stroke_op_alt ) );
+			} elseif ( $stroke_op <= 0 ) {
+				$stroke_op = 100;
+			} else {
+				$stroke_op = max( 0, min( 100, $stroke_op ) );
+			}
+			$reason = $used_alt ? 'alt_fill_stroke' : 'stroke_veil';
+		} elseif ( $need_help ) {
 			$bg_on = true;
 			// Plate opposite to text polarity for a thin veil.
 			$text_dark = self::hex_luma( $color ) < 0.55;
@@ -93,12 +121,15 @@ final class LayoutAdaptive {
 		}
 
 		return [
-			'color'      => $color,
-			'bg'         => $bg_on,
-			'bg_color'   => $bg_color,
-			'bg_opacity' => $bg_op,
-			'used_alt'   => $used_alt,
-			'reason'     => $reason,
+			'color'          => $color,
+			'bg'             => $bg_on,
+			'bg_color'       => $bg_color,
+			'bg_opacity'     => $bg_op,
+			'used_alt'       => $used_alt,
+			'use_stroke'     => $use_stroke_veil,
+			'stroke'         => $stroke_w,
+			'stroke_opacity' => $stroke_op,
+			'reason'         => $reason,
 		];
 	}
 

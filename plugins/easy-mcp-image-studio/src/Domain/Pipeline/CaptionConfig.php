@@ -25,8 +25,10 @@ final class CaptionConfig {
 			'caption_color_alt'    => '',
 			'caption_stroke'       => 0,
 			'caption_stroke_color' => '#000000',
+			'caption_stroke_opacity' => 100,
 			'caption_stroke_alt'   => '',
 			'caption_stroke_color_alt' => '',
+			'caption_stroke_opacity_alt' => '',
 			'caption_bg'           => false,
 			'caption_bg_color'     => '#000000',
 			'caption_bg_color_alt' => '',
@@ -47,6 +49,11 @@ final class CaptionConfig {
 			'caption_mode'         => 'relative',
 			'caption_left'         => 4.0,
 			'caption_top'          => 4.0,
+			'caption_float_pos'    => false,
+			'caption_float_x_min'  => -8,
+			'caption_float_x_max'  => 8,
+			'caption_float_y_min'  => -8,
+			'caption_float_y_max'  => 8,
 			'caption_h_align'       => 'left',
 			'caption_v_align'       => 'top',
 			'caption_letter_spacing'=> 0,
@@ -73,8 +80,10 @@ final class CaptionConfig {
 			'color_alt'     => '',      // adaptive pair: used only if adaptive_color on + primary weak
 			'stroke'        => 0,
 			'stroke_color'  => '#000000',
+			'stroke_opacity'=> 100,     // outline opacity 0–100 (independent of fill opacity)
 			'stroke_alt'    => '',      // adaptive pair for outline width
 			'stroke_color_alt' => '',   // adaptive pair for outline color
+			'stroke_opacity_alt' => '', // adaptive pair for outline opacity
 			'bg'            => false,
 			'bg_color'      => '#000000',
 			'bg_color_alt'  => '',
@@ -96,6 +105,12 @@ final class CaptionConfig {
 			'mode'          => 'relative',
 			'left'          => 4.0,
 			'top'           => 4.0,
+			// Random position jitter in px (applied at render when float_pos is on)
+			'float_pos'     => false,
+			'float_x_min'   => -8,
+			'float_x_max'   => 8,
+			'float_y_min'   => -8,
+			'float_y_max'   => 8,
 			// Alignment inside zone / box
 			'h_align'       => 'left',   // left | center | right
 			'v_align'       => 'top',    // top | middle | bottom
@@ -412,18 +427,25 @@ final class CaptionConfig {
 			$out['caption_color'] = self::hex( $input['caption_color'], '#ffffff' );
 		}
 		if ( array_key_exists( 'caption_stroke', $input ) ) {
-			$out['caption_stroke'] = self::int_in( (int) $input['caption_stroke'], 0, 20 );
+			$out['caption_stroke'] = self::int_in( (int) $input['caption_stroke'], 0, 60 );
 		}
 		if ( array_key_exists( 'caption_stroke_color', $input ) ) {
 			$out['caption_stroke_color'] = self::hex( $input['caption_stroke_color'], '#000000' );
 		}
+		if ( array_key_exists( 'caption_stroke_opacity', $input ) ) {
+			$out['caption_stroke_opacity'] = self::int_in( (int) $input['caption_stroke_opacity'], 0, 100 );
+		}
 		if ( array_key_exists( 'caption_stroke_alt', $input ) ) {
 			$v = $input['caption_stroke_alt'];
-			$out['caption_stroke_alt'] = ( $v === '' || $v === null ) ? '' : self::int_in( (int) $v, 0, 20 );
+			$out['caption_stroke_alt'] = ( $v === '' || $v === null ) ? '' : self::int_in( (int) $v, 0, 60 );
 		}
 		if ( array_key_exists( 'caption_stroke_color_alt', $input ) ) {
 			$v = trim( (string) $input['caption_stroke_color_alt'] );
 			$out['caption_stroke_color_alt'] = $v === '' ? '' : self::hex( $v, '#000000' );
+		}
+		if ( array_key_exists( 'caption_stroke_opacity_alt', $input ) ) {
+			$v = $input['caption_stroke_opacity_alt'];
+			$out['caption_stroke_opacity_alt'] = ( $v === '' || $v === null ) ? '' : self::int_in( (int) $v, 0, 100 );
 		}
 		if ( array_key_exists( 'caption_bg', $input ) ) {
 			$out['caption_bg'] = RequestFlags::as_bool( $input['caption_bg'] );
@@ -490,6 +512,21 @@ final class CaptionConfig {
 		$max = $out['caption_mode'] === 'fixed' ? 8000.0 : 100.0;
 		$out['caption_left'] = self::float_in( (float) $out['caption_left'], 0.0, $max );
 		$out['caption_top']  = self::float_in( (float) $out['caption_top'], 0.0, $max );
+		if ( array_key_exists( 'caption_float_pos', $input ) ) {
+			$out['caption_float_pos'] = RequestFlags::as_bool( $input['caption_float_pos'] );
+		}
+		if ( array_key_exists( 'caption_float_x_min', $input ) ) {
+			$out['caption_float_x_min'] = self::int_in( (int) $input['caption_float_x_min'], -500, 500 );
+		}
+		if ( array_key_exists( 'caption_float_x_max', $input ) ) {
+			$out['caption_float_x_max'] = self::int_in( (int) $input['caption_float_x_max'], -500, 500 );
+		}
+		if ( array_key_exists( 'caption_float_y_min', $input ) ) {
+			$out['caption_float_y_min'] = self::int_in( (int) $input['caption_float_y_min'], -500, 500 );
+		}
+		if ( array_key_exists( 'caption_float_y_max', $input ) ) {
+			$out['caption_float_y_max'] = self::int_in( (int) $input['caption_float_y_max'], -500, 500 );
+		}
 		if ( array_key_exists( 'caption_h_align', $input ) ) {
 			$ha = sanitize_key( (string) $input['caption_h_align'] );
 			$out['caption_h_align'] = in_array( $ha, [ 'left', 'center', 'right', 'start', 'end' ], true )
@@ -546,8 +583,10 @@ final class CaptionConfig {
 			'caption_color_alt',
 			'caption_stroke',
 			'caption_stroke_color',
+			'caption_stroke_opacity',
 			'caption_stroke_alt',
 			'caption_stroke_color_alt',
+			'caption_stroke_opacity_alt',
 			'caption_bg',
 			'caption_bg_color',
 			'caption_bg_color_alt',
@@ -692,13 +731,23 @@ final class CaptionConfig {
 				$item['bg_color_alt'] = '';
 			}
 		}
+		if ( array_key_exists( 'stroke', $input ) ) {
+			$item['stroke'] = max( 0, min( 60, (int) $input['stroke'] ) );
+		}
 		if ( array_key_exists( 'stroke_alt', $input ) ) {
 			$v = $input['stroke_alt'];
-			$item['stroke_alt'] = ( $v === '' || $v === null ) ? '' : max( 0, min( 20, (int) $v ) );
+			$item['stroke_alt'] = ( $v === '' || $v === null ) ? '' : max( 0, min( 60, (int) $v ) );
+		}
+		if ( array_key_exists( 'stroke_opacity', $input ) ) {
+			$item['stroke_opacity'] = self::int_in( (int) $input['stroke_opacity'], 0, 100 );
 		}
 		if ( array_key_exists( 'stroke_color_alt', $input ) ) {
 			$v = trim( (string) $input['stroke_color_alt'] );
 			$item['stroke_color_alt'] = $v === '' ? '' : self::hex( $v, '#000000' );
+		}
+		if ( array_key_exists( 'stroke_opacity_alt', $input ) ) {
+			$v = $input['stroke_opacity_alt'];
+			$item['stroke_opacity_alt'] = ( $v === '' || $v === null ) ? '' : self::int_in( (int) $v, 0, 100 );
 		}
 		if ( array_key_exists( 'shadow_alt', $input ) ) {
 			$v = $input['shadow_alt'];
@@ -798,11 +847,13 @@ final class CaptionConfig {
 				'size'            => [ 'type' => 'integer', 'description' => 'Font size px 8–400.' ],
 				'color'           => [ 'type' => 'string', 'description' => 'Primary fill hex.' ],
 				'color_alt'       => [ 'type' => 'string', 'description' => 'Alternate fill hex (adaptive_color only; applied when primary has weak contrast on the zone).' ],
-				'adaptive_color'  => [ 'type' => 'boolean', 'description' => 'Sample pixels under this text zone. May switch to color_alt / stroke_*_alt / shadow_*_alt and/or enable a soft bg (≤20% opacity). Algorithm may keep primary if already readable.' ],
-				'stroke'          => [ 'type' => 'integer', 'description' => 'Outline px. 0 = none.' ],
+				'adaptive_color'  => [ 'type' => 'boolean', 'description' => 'Sample pixels under this text zone. May switch to color_alt / stroke_*_alt / shadow_*_alt. If contrast is still weak: uses soft bg (≤20%) OR stroke (authored stroke>0) — not both. Algorithm may keep primary if already readable.' ],
+				'stroke'          => [ 'type' => 'integer', 'description' => 'Outline width in design-ref px (0–60, 0 = none). Scaled with image like font size.' ],
 				'stroke_color'    => [ 'type' => 'string' ],
+				'stroke_opacity'  => [ 'type' => 'integer', 'description' => 'Outline opacity 0–100 (independent of fill opacity). Default 100.' ],
 				'stroke_alt'      => [ 'type' => 'integer', 'description' => 'Alternate outline px when adaptive_color switches to alt pair. Empty/omit = keep primary stroke.' ],
 				'stroke_color_alt'=> [ 'type' => 'string', 'description' => 'Alternate outline color when adaptive_color switches to alt pair.' ],
+				'stroke_opacity_alt'=> [ 'type' => 'integer', 'description' => 'Alternate outline opacity when adaptive switches. Empty/omit = keep primary stroke_opacity.' ],
 				'bg'              => [ 'type' => 'boolean', 'description' => 'Draw background plate behind text.' ],
 				'bg_color'        => [ 'type' => 'string', 'description' => 'Primary background plate hex.' ],
 				'bg_color_alt'    => [ 'type' => 'string', 'description' => 'Alternate plate hex when adaptive_color switches pair.' ],
@@ -810,7 +861,7 @@ final class CaptionConfig {
 				'bg_padding'      => [ 'type' => 'integer', 'description' => 'Background padding px outside text/zone box.' ],
 				'bg_radius'       => [ 'type' => 'integer' ],
 				'bg_rotation'     => [ 'type' => 'number', 'description' => 'Background rotation °, independent of text.' ],
-				'opacity'         => [ 'type' => 'integer', 'description' => 'Text (fill+stroke) opacity 0–100. Default 100.' ],
+				'opacity'         => [ 'type' => 'integer', 'description' => 'Fill opacity 0–100. Default 100. Stroke uses stroke_opacity separately.' ],
 				'shadow'          => [ 'type' => 'integer', 'description' => 'Drop-shadow strength 0–100. 0 or omit = no shadow.' ],
 				'shadow_angle'    => [ 'type' => 'number', 'description' => 'Shadow direction degrees 0–360. 0 = right, 90 = down, 135 = bottom-right (default).' ],
 				'shadow_blur'     => [ 'type' => 'integer', 'description' => 'Shadow soft blur px 0–50.' ],
@@ -823,6 +874,11 @@ final class CaptionConfig {
 				'mode'            => [ 'type' => 'string', 'description' => 'relative (% of image) | fixed (px from top-left).' ],
 				'left'            => [ 'type' => 'number', 'description' => 'X position: % (relative) or px (fixed).' ],
 				'top'             => [ 'type' => 'number', 'description' => 'Y position: % (relative) or px (fixed).' ],
+				'float_pos'       => [ 'type' => 'boolean', 'description' => 'When true, randomly offset position by float_x/y ranges (px) on each render.' ],
+				'float_x_min'     => [ 'type' => 'integer', 'description' => 'Min X jitter px (−500…500). Used when float_pos is true.' ],
+				'float_x_max'     => [ 'type' => 'integer', 'description' => 'Max X jitter px (−500…500).' ],
+				'float_y_min'     => [ 'type' => 'integer', 'description' => 'Min Y jitter px (−500…500).' ],
+				'float_y_max'     => [ 'type' => 'integer', 'description' => 'Max Y jitter px (−500…500).' ],
 				'box_w'           => [ 'type' => 'number', 'description' => 'Zone width % of canvas (Smart Layout). 0/omit = no fixed zone width.' ],
 				'box_h'           => [ 'type' => 'number', 'description' => 'Zone height % of canvas. Used when size_to_content is false.' ],
 				'h_align'         => [ 'type' => 'string', 'description' => 'left | center | right — text align inside the zone/box.' ],
@@ -893,8 +949,10 @@ final class CaptionConfig {
 			'caption_color_alt'    => 'color_alt',
 			'caption_stroke'       => 'stroke',
 			'caption_stroke_color' => 'stroke_color',
+			'caption_stroke_opacity' => 'stroke_opacity',
 			'caption_stroke_alt'   => 'stroke_alt',
 			'caption_stroke_color_alt' => 'stroke_color_alt',
+			'caption_stroke_opacity_alt' => 'stroke_opacity_alt',
 			'caption_bg'           => 'bg',
 			'caption_bg_color'     => 'bg_color',
 			'caption_bg_color_alt' => 'bg_color_alt',
@@ -915,6 +973,11 @@ final class CaptionConfig {
 			'caption_mode'         => 'mode',
 			'caption_left'         => 'left',
 			'caption_top'          => 'top',
+			'caption_float_pos'    => 'float_pos',
+			'caption_float_x_min'  => 'float_x_min',
+			'caption_float_x_max'  => 'float_x_max',
+			'caption_float_y_min'  => 'float_y_min',
+			'caption_float_y_max'  => 'float_y_max',
 			'caption_h_align'       => 'h_align',
 			'caption_v_align'       => 'v_align',
 			'caption_letter_spacing'=> 'letter_spacing',
