@@ -5,6 +5,7 @@ namespace EasyMCP\Grids\Infrastructure;
 
 use EasyMCP\Grids\Ability\RegisterAbilities;
 use EasyMCP\Grids\Admin\GridsPage;
+use EasyMCP\Grids\Admin\HelperApp;
 use EasyMCP\Grids\Application\Interactor\CreateGridInteractor;
 use EasyMCP\Grids\Application\Interactor\DeleteGridInteractor;
 use EasyMCP\Grids\Application\Interactor\ExportGridInteractor;
@@ -95,6 +96,9 @@ final class Container {
 
 		$page = new GridsPage();
 		$page->register();
+
+		$helper = new HelperApp( $logger );
+		$helper->register();
 	}
 
 	/**

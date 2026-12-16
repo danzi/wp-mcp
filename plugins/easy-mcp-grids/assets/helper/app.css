@@ -1,0 +1,102 @@
+html.emg-helper,
+body.emg-helper {
+	margin: 0;
+	padding: 0;
+	height: 100%;
+	background: #1a1a1a;
+	color: #eee;
+	overflow: hidden;
+	font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	font-size: 12px;
+	line-height: 1.35;
+	-webkit-text-size-adjust: 100%;
+}
+
+body.emg-helper {
+	padding-top: env(safe-area-inset-top);
+	padding-bottom: env(safe-area-inset-bottom);
+}
+
+.emg-helper-root.fh-root {
+	position: static !important;
+	top: auto !important;
+	right: auto !important;
+	transform: none !important;
+	width: 100% !important;
+	max-width: none !important;
+	max-height: none !important;
+	height: 100dvh;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	user-select: none;
+}
+
+.emg-helper-head.fh-head {
+	cursor: default;
+	flex-shrink: 0;
+	padding-left: max(10px, env(safe-area-inset-left));
+	padding-right: max(10px, env(safe-area-inset-right));
+}
+
+.emg-helper-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	-webkit-overflow-scrolling: touch;
+	padding: 10px;
+	padding-left: max(10px, env(safe-area-inset-left));
+	padding-right: max(10px, env(safe-area-inset-right));
+}
+
+.emg-helper-settings {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	-webkit-overflow-scrolling: touch;
+	padding: 10px 12px 24px;
+	border-top: 1px solid #333;
+	background: #161616;
+}
+
+.emg-helper-settings.is-hidden,
+.emg-helper-settings[hidden] {
+	display: none !important;
+}
+
+.emg-helper-settings label {
+	display: block;
+	margin: 0 0 10px;
+	color: #ccc;
+	font-weight: 600;
+}
+
+.emg-helper-settings label .fh-input,
+.emg-helper-settings label .fh-select {
+	margin-top: 4px;
+}
+
+.emg-helper-settings-row {
+	display: flex;
+	gap: 8px;
+}
+
+.emg-helper-settings-row label {
+	flex: 1;
+	min-width: 0;
+}
+
+.emg-helper-settings .fh-btn-block {
+	margin-top: 8px;
+}
+
+#emg-helper-settings-btn.fh-icon-on {
+	background: #1565c0;
+}
+
+.wfh-list {
+	padding-bottom: 24px;
+}
