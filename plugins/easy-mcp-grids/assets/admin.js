@@ -3,6 +3,7 @@
   const apiRoot = String(root.root || "");
   const nonce = String(root.nonce || "");
   const PALETTE_KEY = "emg_palette";
+  const PALETTE_KEYS = { bg: "emg_palette_bg", fg: "emg_palette_fg" };
   const LAST_GRID_KEY = "emg_last_grid_id";
   const ZOOM_KEY = "emg_sheet_zoom";
   const ZOOM_MIN = 0.6;
@@ -194,9 +195,12 @@
       });
   }
 
-  function loadPalette() {
+  function paletteStorageKey(field) {
+    return PALETTE_KEYS[field] || PALETTE_KEYS.bg;
+  }
+
+  function parsePalette(raw) {
     try {
-      const raw = window.localStorage.getItem(PALETTE_KEY);
       const list = raw ? JSON.parse(raw) : [];
       return Array.isArray(list) ? list.filter(function (c) { return /^#[0-9a-fA-F]{6}$/.test(c); }) : [];
     } catch (e) {
@@ -204,15 +208,28 @@
     }
   }
 
-  function rememberColor(color) {
-    if (!color || color === "#ffffff" || color === "#1d2327") return;
-    const hex = color.toLowerCase();
-    let list = loadPalette().filter(function (c) {
+  function loadPalette(field) {
+    const key = paletteStorageKey(field || colorPopField || "bg");
+    let list = parsePalette(window.localStorage.getItem(key));
+    if (!list.length) {
+      const legacy = parsePalette(window.localStorage.getItem(PALETTE_KEY));
+      if (legacy.length) list = legacy.slice();
+    }
+    return list;
+  }
+
+  function rememberColor(color, field) {
+    const which = field || colorPopField || "bg";
+    const hex = String(color || "").toLowerCase();
+    if (!hex) return;
+    if (which === "bg" && hex === "#ffffff") return;
+    if (which === "fg" && hex === "#1d2327") return;
+    let list = loadPalette(which).filter(function (c) {
       return c !== hex;
     });
     list.unshift(hex);
     list = list.slice(0, 12);
-    window.localStorage.setItem(PALETTE_KEY, JSON.stringify(list));
+    window.localStorage.setItem(paletteStorageKey(which), JSON.stringify(list));
     renderPalette();
   }
 
@@ -220,22 +237,18 @@
     const node = $("emg-palette");
     if (!node) return;
     node.innerHTML = "";
-    loadPalette().forEach(function (color) {
+    const curInp = $(colorPopField === "fg" ? "emg-fg" : "emg-bg");
+    const current = curInp && curInp.value ? String(curInp.value).toLowerCase() : "";
+    loadPalette(colorPopField || "bg").forEach(function (color) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "emg-swatch";
+      btn.className = "emg-swatch" + (color.toLowerCase() === current ? " is-on" : "");
       btn.style.background = color;
       btn.title = color;
-      btn.addEventListener("click", function () {
-        if (!sheet) return;
-        $("emg-bg").value = color;
-        styleChange({ bg: color });
-      });
-      btn.addEventListener("contextmenu", function (ev) {
+      btn.addEventListener("click", function (ev) {
         ev.preventDefault();
-        if (!sheet) return;
-        $("emg-fg").value = color;
-        styleChange({ color: color });
+        ev.stopPropagation();
+        pickColorPop(color, false);
       });
       node.appendChild(btn);
     });
@@ -255,33 +268,38 @@
       moved = false;
       startX = ev.clientX;
       startScroll = node.scrollLeft;
-      node.classList.add("is-swiping");
-      try {
-        node.setPointerCapture(ev.pointerId);
-      } catch (e) {}
     });
     node.addEventListener("pointermove", function (ev) {
       if (!dragging) return;
       const dx = ev.clientX - startX;
-      if (Math.abs(dx) > 3) moved = true;
+      if (Math.abs(dx) <= 6) return;
+      if (!moved) {
+        moved = true;
+        node.classList.add("is-swiping");
+        try {
+          node.setPointerCapture(ev.pointerId);
+        } catch (e) {}
+      }
       node.scrollLeft = startScroll - dx;
     });
-    function endDrag() {
+    function endDrag(ev) {
+      const wasMoved = moved;
       dragging = false;
+      moved = false;
       node.classList.remove("is-swiping");
+      if (ev && ev.pointerId != null) {
+        try {
+          node.releasePointerCapture(ev.pointerId);
+        } catch (e) {}
+      }
+      if (wasMoved || !ev || ev.type === "pointercancel") return;
+      const sw = ev.target && ev.target.closest ? ev.target.closest(".emg-swatch") : null;
+      if (!sw || !sheet) return;
+      const color = String(sw.title || "").toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(color)) pickColorPop(color, false);
     }
     node.addEventListener("pointerup", endDrag);
     node.addEventListener("pointercancel", endDrag);
-    node.addEventListener(
-      "click",
-      function (ev) {
-        if (!moved) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        moved = false;
-      },
-      true
-    );
     node.addEventListener(
       "wheel",
       function (ev) {
@@ -1414,6 +1432,7 @@
     colorPopHsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
     const title = $("emg-color-pop-title");
     if (title) title.textContent = which === "fg" ? "Text" : "Fill";
+    renderPalette();
     pop.classList.remove("is-hidden");
     const r = anchor.getBoundingClientRect();
     const w = pop.offsetWidth || 220;
@@ -1424,15 +1443,18 @@
     syncColorPopUi(true);
   }
 
-  function pickColorPop() {
+  function pickColorPop(hex, addToHistory) {
     if (!colorPopField) return;
-    let hex = $("emg-color-pop-hex") ? $("emg-color-pop-hex").value : "";
-    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) hex = currentPopHex();
-    hex = hex.toLowerCase();
-    setColorField(colorPopField, hex);
-    if (colorPopField === "fg") styleChange({ color: hex });
-    else styleChange({ bg: hex });
-    rememberColor(hex);
+    let value = hex != null ? String(hex) : "";
+    if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
+      value = $("emg-color-pop-hex") ? $("emg-color-pop-hex").value : "";
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(value)) value = currentPopHex();
+    value = value.toLowerCase();
+    setColorField(colorPopField, value);
+    if (colorPopField === "fg") styleChange({ color: value });
+    else styleChange({ bg: value });
+    if (addToHistory !== false) rememberColor(value, colorPopField);
     closeColorPop();
   }
 

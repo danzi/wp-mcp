@@ -249,8 +249,8 @@ body.emg-admin .emg-sheet {
 	flex-wrap: nowrap;
 	gap: 4px;
 	align-items: center;
-	width: calc(18px * 4 + 4px * 3);
-	max-width: calc(18px * 4 + 4px * 3);
+	width: 100%;
+	max-width: 100%;
 	height: 22px;
 	overflow-x: auto;
 	overflow-y: hidden;
@@ -386,7 +386,13 @@ body.emg-admin .emg-sheet {
 
 .emg-color-pop__foot {
 	display: flex;
-	justify-content: flex-end;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
+}
+
+.emg-color-pop__foot .emg-pick-btn {
+	align-self: flex-end;
 }
 
 .emg-pick-btn,
@@ -424,6 +430,11 @@ body.emg-admin .emg-sheet {
 .emg-swatch:focus {
 	border-color: #2271b1;
 	outline: none;
+}
+
+.emg-swatch.is-on {
+	border-color: #1d2327;
+	box-shadow: 0 0 0 2px #2271b1;
 }
 
 .emg-page .button.emg-icon-btn {
@@ -486,7 +497,7 @@ body.emg-admin .emg-sheet {
 	min-width: 0;
 	min-height: 0;
 	border: 1px solid #dcdcde;
-	background: #fff;
+	background: #fff !important;
 	overscroll-behavior-x: none;
 }
 
@@ -498,7 +509,7 @@ body.emg-admin .emg-sheet {
 .emg-sheet {
 	border-collapse: separate;
 	border-spacing: 0;
-	background: #fff;
+	background: #fff !important;
 	min-width: 100%;
 }
 
@@ -508,6 +519,10 @@ body.emg-admin .emg-sheet {
 	border-bottom: 1px solid #dcdcde;
 	padding: 0;
 	vertical-align: middle;
+}
+
+.emg-sheet tbody td {
+	background: #fff;
 }
 
 .emg-sheet thead th {
@@ -710,7 +725,7 @@ body.emg-admin .emg-sheet {
 	line-height: 1.8;
 }
 
-.emg-cell {
+.emg-page .emg-sheet .emg-cell:not([type="checkbox"]) {
 	min-width: 0;
 	height: 32px;
 	padding: 4px 6px;
@@ -718,7 +733,8 @@ body.emg-admin .emg-sheet {
 	margin: 0;
 	width: 100%;
 	box-shadow: none;
-	background: transparent;
+	background: #fff;
+	background-color: #fff;
 	font-size: 13px;
 }
 
@@ -741,11 +757,12 @@ body.emg-admin .emg-sheet {
 	background: #fff;
 }
 
-.emg-cell.is-on:not([type="checkbox"]),
-.emg-cell.is-sel:not([type="checkbox"]) {
+.emg-page .emg-sheet .emg-cell.is-on:not([type="checkbox"]),
+.emg-page .emg-sheet .emg-cell.is-sel:not([type="checkbox"]) {
 	outline: 2px solid #2271b1;
 	outline-offset: -2px;
 	background: #d3e3fd;
+	background-color: #d3e3fd;
 }
 
 .emg-sheet td.emg-bool {

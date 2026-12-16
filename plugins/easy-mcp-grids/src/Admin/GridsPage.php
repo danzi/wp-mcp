@@ -160,7 +160,6 @@ final class GridsPage {
 								<path fill="currentColor" d="M2 3.5h12.5A1.5 1.5 0 0 1 16 5v1.2h1.2A1.8 1.8 0 0 1 19 8v2.2h-2.2V8.6H16V12c0 .7-.4 1.3-1.1 1.5l-3.4 1.1V16a2 2 0 1 1-2.2 0v-1.6l-2.5-.8A1.6 1.6 0 0 1 5.6 12V8H4v7H2V3.5zm12.5 1.5H4V6.7h10.5V5z"/>
 							</svg>
 						</button>
-						<span class="emg-palette" id="emg-palette" title="<?php echo esc_attr__( 'Recent colors', 'easy-mcp-grids' ); ?>"></span>
 					</div>
 					<div class="emg-sheet-wrap" id="emg-sheet-wrap">
 						<p class="emg-empty" id="emg-empty"><?php echo esc_html__( 'Select or create a grid.', 'easy-mcp-grids' ); ?></p>
@@ -199,6 +198,7 @@ final class GridsPage {
 					<input type="text" id="emg-color-pop-hex" class="emg-color-pop__hex" maxlength="7" spellcheck="false" />
 				</div>
 				<div class="emg-color-pop__foot">
+					<div class="emg-palette" id="emg-palette" title="<?php echo esc_attr__( 'Recent colors', 'easy-mcp-grids' ); ?>"></div>
 					<button type="button" class="button emg-pick-btn" id="emg-color-pop-pick">
 						<span class="dashicons dashicons-yes"></span>
 						<?php echo esc_html__( 'Pick', 'easy-mcp-grids' ); ?>
