@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "WP Grid Helper",
-  "version": "1.2.10",
+  "version": "1.2.21",
+  "default_locale": "en",
   "description": "Easy MCP Grids helper: window around anchor row, search, copy/edit cells.",
   "permissions": [
     "storage",

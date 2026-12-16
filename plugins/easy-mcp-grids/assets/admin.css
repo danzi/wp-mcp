@@ -554,6 +554,38 @@ body.emg-admin .emg-sheet {
 
 .emg-sheet tbody td {
 	background: #fff;
+	position: relative;
+}
+
+.emg-fill-handle {
+	position: absolute;
+	right: -4px;
+	bottom: -4px;
+	z-index: 6;
+	width: 8px;
+	height: 8px;
+	box-sizing: border-box;
+	background: #2271b1;
+	border: 1px solid #fff;
+	box-shadow: 0 0 0 1px #2271b1;
+	cursor: crosshair;
+}
+
+.emg-fill-handle:hover {
+	width: 9px;
+	height: 9px;
+}
+
+body.emg-is-fill,
+body.emg-is-fill .emg-cell {
+	cursor: crosshair !important;
+}
+
+.emg-page .emg-sheet .emg-cell.is-fill:not([type="checkbox"]) {
+	outline: 2px dashed #2271b1;
+	outline-offset: -2px;
+	background: #e8f0fe;
+	background-color: #e8f0fe;
 }
 
 .emg-sheet thead th {

@@ -1,4 +1,13 @@
 (function () {
+  function t(key) {
+    try {
+      const msg = chrome.i18n.getMessage(key);
+      return msg || key;
+    } catch (e) {
+      return key;
+    }
+  }
+
   const SIZES = ["s", "m", "l", "xl"];
   const KEYS = [
     "popupSize",
@@ -249,7 +258,7 @@
   const wrap = el("div", "fh-edge-wrap");
   const up = el("button", "fh-fab-arrow fh-fab-up", "▲");
   up.type = "button";
-  const tab = el("button", "fh-edge-tab", "Grid");
+  const tab = el("button", "fh-edge-tab", t("table"));
   tab.type = "button";
   const down = el("button", "fh-fab-arrow fh-fab-down", "▼");
   down.type = "button";
@@ -262,7 +271,7 @@
   modal.id = "wp-grid-helper-root";
   modal.style.display = "none";
   const head = el("div", "fh-head");
-  const title = el("div", "fh-title", "WP Grid Helper");
+  const title = el("div", "fh-title", t("extName"));
   const actions = el("div", "fh-head-actions");
   const sizeBox = el("div", "fh-size-btns");
   const sizeBtns = {};
@@ -280,10 +289,10 @@
   });
   const reconnectBtn = el("button", "fh-icon-btn", "↻");
   reconnectBtn.type = "button";
-  reconnectBtn.title = "Reload";
+  reconnectBtn.title = t("reload");
   const hideBtn = el("button", "fh-icon-btn", "→");
   hideBtn.type = "button";
-  hideBtn.title = "Hide to side";
+  hideBtn.title = t("hideToSide");
   actions.appendChild(sizeBox);
   actions.appendChild(reconnectBtn);
   actions.appendChild(hideBtn);

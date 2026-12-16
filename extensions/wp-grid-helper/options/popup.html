@@ -2,140 +2,185 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>WP Grid Helper</title>
+  <title data-i18n="extName">WP Grid Helper</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body class="popup size-m">
   <header>
     <div class="header-row">
       <div>
-        <h1>WP Grid Helper</h1>
-        <div class="muted">Toolbar = settings. Matching domains = panel.</div>
+        <h1 data-i18n="extName">WP Grid Helper</h1>
+        <div class="muted" data-i18n="toolbarHint">Toolbar = settings. Matching domains = panel.</div>
       </div>
-      <div class="size-btns" id="popupSizes" title="Size"></div>
+      <div class="size-btns" id="popupSizes" data-i18n-title="size" title="Size"></div>
     </div>
   </header>
   <div class="tabs">
-    <button type="button" class="active" data-tab="wp">WordPress</button>
-    <button type="button" data-tab="grid">Grid</button>
-    <button type="button" data-tab="panel">Panel</button>
+    <button type="button" class="active" data-tab="wp" data-i18n="tabWp">WordPress</button>
+    <button type="button" data-tab="grid" data-i18n="tabGrid">Grid</button>
+    <button type="button" data-tab="panel" data-i18n="tabPanel">Panel</button>
   </div>
 
   <div class="tab active" id="tab-wp">
-    <label>WordPress site URL
-      <input type="text" id="wpBase" placeholder="https://example.com  (home URL, not /wp-admin)" />
+    <label>
+      <span data-i18n="wpSiteUrl">WordPress site URL</span>
+      <input type="text" id="wpBase" data-i18n-placeholder="wpSiteUrlPh" placeholder="https://example.com  (home URL, not /wp-admin)" />
     </label>
-    <label>WordPress login (username, not the key)
+    <label>
+      <span data-i18n="wpLogin">WordPress login (username, not the key)</span>
       <input type="text" id="wpUser" autocomplete="username" placeholder="admin" />
     </label>
-    <label>Application Password
+    <label>
+      <span data-i18n="wpAppPassword">Application Password</span>
       <input type="password" id="wpAppPassword" autocomplete="off" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" />
     </label>
-    <p class="muted">Needs Easy MCP Post Extra Fields (tables / list-posts / fields REST).</p>
-    <label>Data refresh (seconds)
+    <p class="muted" data-i18n="wpHint">Needs Easy MCP Grids (grids / filter / cells REST).</p>
+    <label>
+      <span data-i18n="dataRefresh">Data refresh (seconds)</span>
       <input type="number" id="panelRefreshSec" min="0" max="300" step="1" />
     </label>
-    <p class="muted">0 = off. Quiet refresh keeps selection and scroll.</p>
-    <label>Show panel on domains (one regexp per line)
+    <p class="muted" data-i18n="dataRefreshHint">0 = off. Quiet refresh keeps selection and scroll.</p>
+    <label>
+      <span data-i18n="showPanelDomains">Show panel on domains (one regexp per line)</span>
       <textarea id="domainRegexps" rows="4" placeholder="example\.com&#10;staging\.mysite\.org&#10;localhost"></textarea>
     </label>
-    <p class="muted">Empty = show on every site. Matched against hostname or full URL.</p>
+    <p class="muted" data-i18n="domainsHint">Empty = show on every site. Matched against hostname or full URL.</p>
     <p id="status" class="muted"></p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button type="button" class="primary" id="save">Save</button>
-      <button type="button" class="secondary" id="test">Test connection</button>
+      <button type="button" class="primary" id="save" data-i18n="save">Save</button>
+      <button type="button" class="secondary" id="test" data-i18n="testConnection">Test connection</button>
+    </div>
+    <p class="muted" style="font-weight:600;margin-top:14px" data-i18n="backupTitle">Backup</p>
+    <p class="muted" data-i18n="backupHint">JSON file with WordPress, grid and panel settings. Includes the application password.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="secondary" id="exportSettings" data-i18n="exportSettings">Export</button>
+      <button type="button" class="secondary" id="importSettings" data-i18n="importSettings">Import</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden />
     </div>
   </div>
 
   <div class="tab" id="tab-grid">
-    <p class="muted" style="font-weight:600">Anchor (last matching row)</p>
-    <label>Field name
-      <input type="text" id="gridAnchorField" placeholder="done" />
+    <p class="muted" style="font-weight:600" data-i18n="anchorTitle">Anchor (last matching row)</p>
+    <label>
+      <span data-i18n="fieldName">Field name</span>
+      <input type="text" id="gridAnchorField" placeholder="status" />
     </label>
-    <label>Operator
+    <label>
+      <span data-i18n="operator">Operator</span>
       <select id="gridAnchorOp">
-        <option value="eq">equals</option>
-        <option value="neq">not equals</option>
-        <option value="contains">contains</option>
-        <option value="empty">is empty</option>
-        <option value="notempty">is not empty</option>
+        <option value="eq" data-i18n="equals">equals</option>
+        <option value="neq" data-i18n="notEquals">not equals</option>
+        <option value="contains" data-i18n="contains">contains</option>
+        <option value="empty" data-i18n="isEmpty">is empty</option>
+        <option value="notempty" data-i18n="isNotEmpty">is not empty</option>
       </select>
     </label>
-    <label>Value
-      <input type="text" id="gridAnchorValue" placeholder="1" />
+    <label>
+      <span data-i18n="value">Value</span>
+      <input type="text" id="gridAnchorValue" placeholder="ready" />
     </label>
     <div style="display:flex;gap:8px">
-      <label style="flex:1">Rows before (N)
+      <label style="flex:1">
+        <span data-i18n="rowsBefore">Rows before (N)</span>
         <input type="number" id="gridWindowBefore" min="0" max="100" step="1" />
       </label>
-      <label style="flex:1">Rows after (N)
+      <label style="flex:1">
+        <span data-i18n="rowsAfter">Rows after (N)</span>
         <input type="number" id="gridWindowAfter" min="0" max="100" step="1" />
       </label>
     </div>
-    <p class="muted">Window = last row matching the condition ± N.</p>
+    <p class="muted" data-i18n="windowHint">Window = last row matching the condition ± N.</p>
 
-    <p class="muted" style="font-weight:600;margin-top:12px">Карточка в списке</p>
-    <label>Поле картинки (thumbnail)
+    <p class="muted" style="font-weight:600;margin-top:12px" data-i18n="listCard">List card</p>
+    <label>
+      <span data-i18n="thumbField">Thumbnail field</span>
       <input type="text" id="gridThumbField" placeholder="pin_image_url" />
     </label>
-    <label>Поле заголовка (title)
+    <label>
+      <span data-i18n="titleField">Title field</span>
       <input type="text" id="gridTitleField" placeholder="title" />
     </label>
-    <label>Поле описания (description)
+    <label>
+      <span data-i18n="descField">Description field</span>
       <input type="text" id="gridDescriptionField" placeholder="description" />
     </label>
 
-    <p class="muted" style="font-weight:600;margin-top:12px">Поиск и поля</p>
-    <label>Колонки для поиска (массив, через запятую / с новой строки)
+    <p class="muted" style="font-weight:600;margin-top:12px" data-i18n="searchAndFields">Search and fields</p>
+    <label>
+      <span data-i18n="searchColumns">Search columns (comma or new line)</span>
       <textarea id="gridSearchColumns" rows="2" placeholder="title, description"></textarea>
     </label>
-    <label>Поля по порядку (список и detail)
-      <textarea id="gridDisplayFields" rows="3" placeholder="id, title, description, done, pin_image_url"></textarea>
+    <label>
+      <span data-i18n="displayFields">Fields in order (list and detail)</span>
+      <textarea id="gridDisplayFields" rows="3" placeholder="id, title, description, status, pin_image_url"></textarea>
     </label>
-    <label>Редактируемые поля в detail (через запятую)
-      <input type="text" id="gridEditableFields" placeholder="done" />
+    <label>
+      <span data-i18n="editableFields">Editable fields in detail (comma-separated)</span>
+      <input type="text" id="gridEditableFields" placeholder="status" />
     </label>
-    <label>List order
+    <details class="field-choices" id="fieldChoicesWrap">
+      <summary data-i18n="fieldPresets">Preset values for editable fields</summary>
+      <p class="muted" data-i18n="fieldPresetsHint">Open a field, add values with +, edit or delete them. In detail you can type a custom value or pick a preset.</p>
+      <div id="fieldChoicesList"></div>
+    </details>
+    <label>
+      <span data-i18n="statusField">Status field (list highlight)</span>
+      <input type="text" id="gridStatusField" placeholder="status" />
+    </label>
+    <details class="field-choices" id="statusColorsWrap">
+      <summary data-i18n="statusColors">Status colors</summary>
+      <p class="muted" data-i18n="statusColorsHint">Add a status value and pick a palette color. Matching rows get that color chip and border.</p>
+      <div id="statusColorsList"></div>
+      <button type="button" class="secondary" id="statusColorAdd" data-i18n="addStatus">+ Add status</button>
+    </details>
+    <label>
+      <span data-i18n="listOrder">List order</span>
       <select id="gridListOrder">
-        <option value="date_desc">Date ↓</option>
-        <option value="date_asc">Date ↑</option>
-        <option value="id_desc">ID ↓</option>
-        <option value="id_asc">ID ↑</option>
+        <option value="date_desc" data-i18n="listOrderDateDesc">Date ↓</option>
+        <option value="date_asc" data-i18n="listOrderDateAsc">Date ↑</option>
+        <option value="id_desc" data-i18n="listOrderIdDesc">ID ↓</option>
+        <option value="id_asc" data-i18n="listOrderIdAsc">ID ↑</option>
       </select>
     </label>
-    <label>Fetch per page
+    <label>
+      <span data-i18n="fetchPerPage">Fetch per page</span>
       <input type="number" id="gridListPerPage" min="10" max="200" step="10" />
     </label>
   </div>
 
   <div class="tab" id="tab-panel">
-    <p class="muted" style="font-weight:600">Dock icon mode</p>
-    <label class="row"><input type="radio" name="fabMode" value="fixed" /> Fixed (icon always on)</label>
-    <label class="row"><input type="radio" name="fabMode" value="edge" /> At edge</label>
-    <label class="row"><input type="radio" name="fabMode" value="hidden" /> Hide dock icon</label>
-    <label id="fabEdgeWrap">Edge side
+    <p class="muted" style="font-weight:600" data-i18n="dockIconMode">Dock icon mode</p>
+    <label class="row"><input type="radio" name="fabMode" value="fixed" /> <span data-i18n="fixed">Fixed (icon always on)</span></label>
+    <label class="row"><input type="radio" name="fabMode" value="edge" /> <span data-i18n="atEdge">At edge</span></label>
+    <label class="row"><input type="radio" name="fabMode" value="hidden" /> <span data-i18n="hideDock">Hide dock icon</span></label>
+    <label id="fabEdgeWrap">
+      <span data-i18n="edgeSide">Edge side</span>
       <select id="panelFabEdge">
-        <option value="right">Right</option>
-        <option value="left">Left</option>
-        <option value="both">Both</option>
+        <option value="right" data-i18n="right">Right</option>
+        <option value="left" data-i18n="left">Left</option>
+        <option value="both" data-i18n="both">Both</option>
       </select>
     </label>
-    <label>Dock icon look
+    <label>
+      <span data-i18n="dockLook">Dock icon look</span>
       <select id="panelFabLook">
-        <option value="bookmark">Bookmark (tab)</option>
-        <option value="label">Label</option>
-        <option value="label2">Label 2</option>
+        <option value="bookmark" data-i18n="bookmark">Bookmark (tab)</option>
+        <option value="label" data-i18n="label">Label</option>
+        <option value="label2" data-i18n="label2">Label 2</option>
       </select>
     </label>
-    <label class="row"><input type="checkbox" id="panelPosSetup" /> Configure position (up/down only)</label>
-    <label>Edge hide delay (ms)
+    <label class="row"><input type="checkbox" id="panelPosSetup" /> <span data-i18n="configurePosition">Configure position (up/down only)</span></label>
+    <label>
+      <span data-i18n="edgeHideDelay">Edge hide delay (ms)</span>
       <input type="number" id="panelEdgeHideDelayMs" min="0" max="30000" step="100" />
     </label>
-    <label>Modal hide delay (ms)
+    <label>
+      <span data-i18n="modalHideDelay">Modal hide delay (ms)</span>
       <input type="number" id="panelModalHideDelayMs" min="0" max="120000" step="100" />
     </label>
-    <label class="row"><input type="checkbox" id="panelOpenOnHover" /> Open modal on hover</label>
-    <label>Vertical position (%)
+    <label class="row"><input type="checkbox" id="panelOpenOnHover" /> <span data-i18n="openOnHover">Open modal on hover</span></label>
+    <label>
+      <span data-i18n="verticalPosition">Vertical position (%)</span>
       <input type="number" id="panelTopPct" min="5" max="95" step="1" />
     </label>
   </div>

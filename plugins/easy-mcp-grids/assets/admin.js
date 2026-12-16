@@ -680,6 +680,217 @@
     return { grid: grid, h: h, w: w };
   }
 
+  let fillDrag = null;
+
+  function selectionRect() {
+    if (!sheet) return null;
+    const vis = visibleRows();
+    const keys = sheet.columns.map(function (c) {
+      return c.key;
+    });
+    const rowAt = {};
+    vis.forEach(function (r, i) {
+      rowAt[r.id] = i;
+    });
+    let minR = Infinity;
+    let maxR = -1;
+    let minC = Infinity;
+    let maxC = -1;
+    let n = 0;
+    Object.keys(selectedCells).forEach(function (raw) {
+      const parsed = parseSelKey(raw);
+      if (!parsed) return;
+      const ri = rowAt[parsed.rowId];
+      const ci = keys.indexOf(parsed.key);
+      if (ri == null || ri < 0 || ci < 0) return;
+      if (ri < minR) minR = ri;
+      if (ri > maxR) maxR = ri;
+      if (ci < minC) minC = ci;
+      if (ci > maxC) maxC = ci;
+      n++;
+    });
+    if (!n || minR === Infinity) return null;
+    const h = maxR - minR + 1;
+    const w = maxC - minC + 1;
+    if (n !== h * w) return null;
+    return { minR: minR, maxR: maxR, minC: minC, maxC: maxC, h: h, w: w };
+  }
+
+  function snapshotRect(rect) {
+    const vis = visibleRows();
+    const keys = sheet.columns.map(function (c) {
+      return c.key;
+    });
+    const grid = [];
+    for (let r = rect.minR; r <= rect.maxR; r++) {
+      const line = [];
+      for (let c = rect.minC; c <= rect.maxC; c++) {
+        line.push(cellOf(vis[r], keys[c]).v);
+      }
+      grid.push(line);
+    }
+    return grid;
+  }
+
+  function cellFromPoint(x, y) {
+    const node = document.elementFromPoint(x, y);
+    if (!node || !node.closest) return null;
+    const td = node.closest("#emg-sheet tbody td");
+    if (!td) return null;
+    const input = td.querySelector(".emg-cell");
+    if (!input) return null;
+    const tr = td.closest("tr");
+    if (!tr || !sheet) return null;
+    const vis = visibleRows();
+    const ri = vis.findIndex(function (r) {
+      return String(r.id) === String(tr.dataset.rowId);
+    });
+    const ci = sheet.columns.findIndex(function (c) {
+      return c.key === input.getAttribute("data-key");
+    });
+    if (ri < 0 || ci < 0) return null;
+    return { ri: ri, ci: ci };
+  }
+
+  function expandFillRect(src, hover) {
+    let minR = src.minR;
+    let maxR = src.maxR;
+    let minC = src.minC;
+    let maxC = src.maxC;
+    const dR = hover.ri < src.minR ? hover.ri - src.minR : hover.ri > src.maxR ? hover.ri - src.maxR : 0;
+    const dC = hover.ci < src.minC ? hover.ci - src.minC : hover.ci > src.maxC ? hover.ci - src.maxC : 0;
+    if (Math.abs(dR) >= Math.abs(dC)) {
+      if (dR > 0) maxR = hover.ri;
+      else if (dR < 0) minR = hover.ri;
+    } else {
+      if (dC > 0) maxC = hover.ci;
+      else if (dC < 0) minC = hover.ci;
+    }
+    return { minR: minR, maxR: maxR, minC: minC, maxC: maxC };
+  }
+
+  function clearFillPreview() {
+    document.querySelectorAll("#emg-sheet .emg-cell.is-fill").forEach(function (el) {
+      el.classList.remove("is-fill");
+    });
+  }
+
+  function paintFillPreview(range) {
+    clearFillPreview();
+    if (!range || !sheet) return;
+    const vis = visibleRows();
+    const keys = sheet.columns.map(function (c) {
+      return c.key;
+    });
+    for (let r = range.minR; r <= range.maxR; r++) {
+      const tr = document.querySelector('#emg-sheet tbody tr[data-row-id="' + vis[r].id + '"]');
+      if (!tr) continue;
+      for (let c = range.minC; c <= range.maxC; c++) {
+        const input = tr.querySelector('.emg-cell[data-key="' + keys[c] + '"]');
+        if (input) input.classList.add("is-fill");
+      }
+    }
+  }
+
+  function placeFillHandle() {
+    const old = $("emg-fill-handle");
+    if (fillDrag) return;
+    if (!sheet || cellEdit || paintOn) {
+      if (old) old.remove();
+      return;
+    }
+    const rect = selectionRect();
+    if (!rect) {
+      if (old) old.remove();
+      return;
+    }
+    const vis = visibleRows();
+    const keys = sheet.columns.map(function (c) {
+      return c.key;
+    });
+    const tr = document.querySelector('#emg-sheet tbody tr[data-row-id="' + vis[rect.maxR].id + '"]');
+    const td = tr ? tr.querySelector('td[data-col-key="' + keys[rect.maxC] + '"]') : null;
+    if (!td) {
+      if (old) old.remove();
+      return;
+    }
+    let handle = old;
+    if (!handle) {
+      handle = document.createElement("span");
+      handle.id = "emg-fill-handle";
+      handle.className = "emg-fill-handle";
+      handle.title = "Drag to fill";
+      handle.addEventListener("mousedown", onFillHandleDown);
+    }
+    td.appendChild(handle);
+  }
+
+  function onFillHandleDown(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (!sheet || paintOn) return;
+    const rect = selectionRect();
+    if (!rect) return;
+    endCellEdit(true);
+    fillDrag = { src: rect, vals: snapshotRect(rect) };
+    document.body.classList.add("emg-is-fill");
+    document.addEventListener("mousemove", onFillMove);
+    document.addEventListener("mouseup", onFillUp);
+  }
+
+  function onFillMove(ev) {
+    if (!fillDrag) return;
+    const hover = cellFromPoint(ev.clientX, ev.clientY);
+    if (!hover) return;
+    fillDrag.preview = expandFillRect(fillDrag.src, hover);
+    paintFillPreview(fillDrag.preview);
+  }
+
+  function onFillUp() {
+    document.removeEventListener("mousemove", onFillMove);
+    document.removeEventListener("mouseup", onFillUp);
+    document.body.classList.remove("emg-is-fill");
+    const drag = fillDrag;
+    fillDrag = null;
+    clearFillPreview();
+    if (!drag || !drag.preview || !sheet) {
+      placeFillHandle();
+      return;
+    }
+    const src = drag.src;
+    const range = drag.preview;
+    const same = range.minR === src.minR && range.maxR === src.maxR && range.minC === src.minC && range.maxC === src.maxC;
+    if (same) {
+      placeFillHandle();
+      return;
+    }
+    const vis = visibleRows();
+    const keys = sheet.columns.map(function (c) {
+      return c.key;
+    });
+    commit(function () {
+      for (let r = range.minR; r <= range.maxR; r++) {
+        for (let c = range.minC; c <= range.maxC; c++) {
+          const sr = ((r - src.minR) % src.h + src.h) % src.h;
+          const sc = ((c - src.minC) % src.w + src.w) % src.w;
+          setCell(vis[r], keys[c], { v: drag.vals[sr][sc] });
+        }
+      }
+    });
+    selectedCells = {};
+    selectedRows = {};
+    for (let r = range.minR; r <= range.maxR; r++) {
+      selectedRows[vis[r].id] = true;
+      for (let c = range.minC; c <= range.maxC; c++) {
+        markCell(vis[r].id, keys[c], true);
+      }
+    }
+    selected = { rowId: vis[range.maxR].id, key: keys[range.maxC] };
+    selectMode = "cells";
+    renderSheet();
+    status("Filled " + (range.maxR - range.minR + 1) + "×" + (range.maxC - range.minC + 1) + ".", "ok");
+  }
+
   function tsvEscape(v) {
     const s = String(v == null ? "" : v);
     if (/[\t\n\r"]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
@@ -1228,6 +1439,7 @@
       });
       applyFilterView();
     }
+    placeFillHandle();
   }
 
   function startCellEdit(row, col, input) {
@@ -1239,6 +1451,7 @@
     input.classList.add("is-edit");
     input.focus();
     input.select();
+    placeFillHandle();
   }
 
   function onCellPointer(row, key, ev) {
@@ -1480,6 +1693,7 @@
       });
     });
     syncRowButtons();
+    placeFillHandle();
   }
 
   function applyFilterView() {
@@ -2169,6 +2383,15 @@
     }
     if (ev.key === "Escape") {
       ev.preventDefault();
+      if (fillDrag) {
+        document.removeEventListener("mousemove", onFillMove);
+        document.removeEventListener("mouseup", onFillUp);
+        document.body.classList.remove("emg-is-fill");
+        fillDrag = null;
+        clearFillPreview();
+        placeFillHandle();
+        return;
+      }
       if (paintOn) setPaint(false, false);
       closeColPop();
       closeColorPop();

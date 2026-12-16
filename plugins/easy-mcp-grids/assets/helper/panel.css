@@ -70,7 +70,7 @@
 }
 .fh-size-btn.active { background: #1565c0; border-color: #1565c0; color: #fff; }
 
-.fh-body { padding: 10px; max-height: 70vh; overflow: auto; }
+.fh-body { padding: 10px; max-height: 70vh; overflow: auto; position: relative; }
 .fh-status { margin-bottom: 8px; font-size: 11px; word-break: break-word; min-height: 1.3em; }
 
 /* Vertical resize handle at bottom of modal */
@@ -175,6 +175,30 @@
   border-radius: 999px; padding: 2px 8px; font-size: 10px; cursor: pointer;
 }
 .fh-chip-active { background: #1565c0; border-color: #1565c0; color: #fff; }
+.wfh-edit-combo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.wfh-edit-bar::after {
+  content: "";
+  display: table;
+  clear: both;
+}
+.wfh-edit-save {
+  float: right;
+  margin: 0 0 4px 8px;
+}
+.wfh-edit-presets {
+  display: block;
+}
+.wfh-edit-presets .fh-chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 4px 4px 0;
+  vertical-align: top;
+}
 .fh-tags-row { display: flex; flex-wrap: wrap; gap: 4px; max-height: 80px; overflow: auto; }
 .fh-tag {
   border: 1px solid; border-radius: 999px; padding: 2px 8px; font-size: 11px;
@@ -1175,18 +1199,58 @@ body.fh-select-mode video {
   background: linear-gradient(90deg, rgba(255, 193, 7, 0.26), rgba(255, 193, 7, 0.1));
 }
 
-/* Done = green highlight (can combine with anchor) */
-.wfh-post-row.wfh-done-row {
-  border-right: 3px solid #66bb6a;
+.wfh-post-row.wfh-status-row {
+  border-right: 3px solid var(--wfh-status, #66bb6a);
 }
-.wfh-post-row.wfh-done-row:not(.wfh-anchor-row) {
-  background: linear-gradient(90deg, rgba(76, 175, 80, 0.12), rgba(76, 175, 80, 0.04));
-  border-left: 3px solid #66bb6a;
+.wfh-post-row.wfh-status-row:not(.wfh-anchor-row) {
+  background: linear-gradient(90deg, var(--wfh-status-bg, rgba(76, 175, 80, 0.12)), var(--wfh-status-bg2, rgba(76, 175, 80, 0.04)));
+  border-left: 3px solid var(--wfh-status, #66bb6a);
 }
-.wfh-post-row.wfh-done-row.wfh-anchor-row {
-  background: linear-gradient(90deg, rgba(255, 193, 7, 0.2), rgba(76, 175, 80, 0.12));
+.wfh-post-row.wfh-status-row.wfh-anchor-row {
+  background: linear-gradient(90deg, rgba(255, 193, 7, 0.2), var(--wfh-status-bg, rgba(76, 175, 80, 0.12)));
   border-left: 3px solid #ffc107;
-  border-right: 3px solid #66bb6a;
+  border-right: 3px solid var(--wfh-status, #66bb6a);
+}
+.wfh-status-chip-wrap {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+}
+.wfh-status-chip {
+  cursor: pointer;
+}
+button.wfh-status-chip {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  line-height: 1.2;
+  touch-action: manipulation;
+}
+.wfh-status-menu {
+  position: absolute;
+  z-index: 50;
+  min-width: 112px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 8px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+.wfh-status-menu-item {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+.wfh-status-menu-item.is-on {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
 }
 
 .fh-chip-anchor,

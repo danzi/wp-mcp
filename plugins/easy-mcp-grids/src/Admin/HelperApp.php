@@ -191,11 +191,12 @@ final class HelperApp {
 		$js        = EMG_PLUGIN_URL . 'assets/helper/app.js?ver=' . rawurlencode( EMG_VERSION );
 		$icon      = EMG_PLUGIN_URL . 'assets/helper/icons/icon128.png';
 		$config    = [
-			'root'    => rest_url( 'easy-mcp-grids/v1/' ),
-			'nonce'   => wp_create_nonce( 'wp_rest' ),
-			'swUrl'   => self::sw_url(),
-			'appUrl'  => self::app_url(),
-			'user'    => wp_get_current_user()->user_login,
+			'root'   => rest_url( 'easy-mcp-grids/v1/' ),
+			'nonce'  => wp_create_nonce( 'wp_rest' ),
+			'swUrl'  => self::sw_url(),
+			'appUrl' => self::app_url(),
+			'user'   => wp_get_current_user()->user_login,
+			'i18n'   => $this->i18n(),
 		];
 		$json = wp_json_encode( $config );
 		if ( ! is_string( $json ) ) {
@@ -211,7 +212,7 @@ final class HelperApp {
 	<meta name="apple-mobile-web-app-capable" content="yes" />
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 	<meta name="theme-color" content="#1a1a1a" />
-	<title>Grid Helper</title>
+	<title><?php echo esc_html__( 'Grid Helper', 'easy-mcp-grids' ); ?></title>
 	<link rel="manifest" href="<?php echo esc_url( self::manifest_url() ); ?>" />
 	<link rel="apple-touch-icon" href="<?php echo esc_url( $icon ); ?>" />
 	<link rel="icon" href="<?php echo esc_url( $icon ); ?>" />
@@ -221,65 +222,79 @@ final class HelperApp {
 <body class="emg-helper">
 	<div class="fh-root emg-helper-root">
 		<header class="fh-head emg-helper-head">
-			<div class="fh-title">Grid Helper</div>
+			<div class="fh-title"><?php echo esc_html__( 'Grid Helper', 'easy-mcp-grids' ); ?></div>
 			<div class="fh-head-actions">
-				<button type="button" class="fh-icon-btn" id="emg-helper-settings-btn" title="Grid">Grid</button>
-				<button type="button" class="fh-icon-btn" id="emg-helper-reload" title="Reload">↻</button>
+				<button type="button" class="fh-icon-btn" id="emg-helper-settings-btn" title="<?php echo esc_attr__( 'Grid', 'easy-mcp-grids' ); ?>"><?php echo esc_html__( 'Grid', 'easy-mcp-grids' ); ?></button>
+				<button type="button" class="fh-icon-btn" id="emg-helper-reload" title="<?php echo esc_attr__( 'Reload', 'easy-mcp-grids' ); ?>">↻</button>
 			</div>
 		</header>
 		<div class="emg-helper-body" id="emg-helper-body"></div>
 		<section class="emg-helper-settings is-hidden" id="emg-helper-settings" hidden>
-			<p class="fh-muted" style="font-weight:600">Anchor (last matching row)</p>
-			<label>Field name
-				<input class="fh-input" type="text" id="gridAnchorField" placeholder="done" />
+			<p class="fh-muted" style="font-weight:600"><?php echo esc_html__( 'Anchor (last matching row)', 'easy-mcp-grids' ); ?></p>
+			<label><?php echo esc_html__( 'Field name', 'easy-mcp-grids' ); ?>
+				<input class="fh-input" type="text" id="gridAnchorField" placeholder="status" />
 			</label>
-			<label>Operator
+			<label><?php echo esc_html__( 'Operator', 'easy-mcp-grids' ); ?>
 				<select class="fh-select" id="gridAnchorOp">
-					<option value="eq">equals</option>
-					<option value="neq">not equals</option>
-					<option value="contains">contains</option>
-					<option value="empty">is empty</option>
-					<option value="notempty">is not empty</option>
+					<option value="eq"><?php echo esc_html__( 'equals', 'easy-mcp-grids' ); ?></option>
+					<option value="neq"><?php echo esc_html__( 'not equals', 'easy-mcp-grids' ); ?></option>
+					<option value="contains"><?php echo esc_html__( 'contains', 'easy-mcp-grids' ); ?></option>
+					<option value="empty"><?php echo esc_html__( 'is empty', 'easy-mcp-grids' ); ?></option>
+					<option value="notempty"><?php echo esc_html__( 'is not empty', 'easy-mcp-grids' ); ?></option>
 				</select>
 			</label>
-			<label>Value
-				<input class="fh-input" type="text" id="gridAnchorValue" placeholder="1" />
+			<label><?php echo esc_html__( 'Value', 'easy-mcp-grids' ); ?>
+				<input class="fh-input" type="text" id="gridAnchorValue" placeholder="ready" />
 			</label>
 			<div class="emg-helper-settings-row">
-				<label>Rows before
+				<label><?php echo esc_html__( 'Rows before', 'easy-mcp-grids' ); ?>
 					<input class="fh-input" type="number" id="gridWindowBefore" min="0" max="100" step="1" />
 				</label>
-				<label>Rows after
+				<label><?php echo esc_html__( 'Rows after', 'easy-mcp-grids' ); ?>
 					<input class="fh-input" type="number" id="gridWindowAfter" min="0" max="100" step="1" />
 				</label>
 			</div>
-			<p class="fh-muted" style="font-weight:600">List card</p>
-			<label>Thumbnail field
+			<p class="fh-muted" style="font-weight:600"><?php echo esc_html__( 'List card', 'easy-mcp-grids' ); ?></p>
+			<label><?php echo esc_html__( 'Thumbnail field', 'easy-mcp-grids' ); ?>
 				<input class="fh-input" type="text" id="gridThumbField" placeholder="pin_image_url" />
 			</label>
-			<label>Title field
+			<label><?php echo esc_html__( 'Title field', 'easy-mcp-grids' ); ?>
 				<input class="fh-input" type="text" id="gridTitleField" placeholder="title" />
 			</label>
-			<label>Description field
+			<label><?php echo esc_html__( 'Description field', 'easy-mcp-grids' ); ?>
 				<input class="fh-input" type="text" id="gridDescriptionField" placeholder="description" />
 			</label>
-			<p class="fh-muted" style="font-weight:600">Search and fields</p>
-			<label>Search columns
+			<p class="fh-muted" style="font-weight:600"><?php echo esc_html__( 'Search and fields', 'easy-mcp-grids' ); ?></p>
+			<label><?php echo esc_html__( 'Search columns', 'easy-mcp-grids' ); ?>
 				<textarea class="fh-input" id="gridSearchColumns" rows="2" placeholder="title, description"></textarea>
 			</label>
-			<label>Display fields order
-				<textarea class="fh-input" id="gridDisplayFields" rows="3" placeholder="id, title, description, done"></textarea>
+			<label><?php echo esc_html__( 'Display fields order', 'easy-mcp-grids' ); ?>
+				<textarea class="fh-input" id="gridDisplayFields" rows="3" placeholder="id, title, description, status"></textarea>
 			</label>
-			<label>Editable fields
-				<input class="fh-input" type="text" id="gridEditableFields" placeholder="done" />
+			<label><?php echo esc_html__( 'Editable fields in detail (comma-separated)', 'easy-mcp-grids' ); ?>
+				<input class="fh-input" type="text" id="gridEditableFields" placeholder="status" />
 			</label>
-			<label>Fetch per page
+			<details class="emg-helper-choices" id="emg-helper-choices">
+				<summary><?php echo esc_html__( 'Preset values for editable fields', 'easy-mcp-grids' ); ?></summary>
+				<p class="fh-muted"><?php echo esc_html__( 'Open a field, add values with +, edit or delete them. In detail you can type a custom value or pick a preset.', 'easy-mcp-grids' ); ?></p>
+				<div id="emg-helper-choices-list"></div>
+			</details>
+			<label><?php echo esc_html__( 'Status field (list highlight)', 'easy-mcp-grids' ); ?>
+				<input class="fh-input" type="text" id="gridStatusField" placeholder="status" />
+			</label>
+			<details class="emg-helper-choices" id="emg-helper-status-wrap">
+				<summary><?php echo esc_html__( 'Status colors', 'easy-mcp-grids' ); ?></summary>
+				<p class="fh-muted"><?php echo esc_html__( 'Add a status value and pick a palette color. Matching rows get that color chip and border.', 'easy-mcp-grids' ); ?></p>
+				<div id="emg-helper-status-colors"></div>
+				<button type="button" class="fh-btn fh-btn-ghost fh-btn-xs" id="emg-helper-status-add"><?php echo esc_html__( '+ Add status', 'easy-mcp-grids' ); ?></button>
+			</details>
+			<label><?php echo esc_html__( 'Fetch per page', 'easy-mcp-grids' ); ?>
 				<input class="fh-input" type="number" id="gridListPerPage" min="10" max="2000" step="10" />
 			</label>
-			<label>Refresh (seconds, 0 = off)
+			<label><?php echo esc_html__( 'Refresh (seconds, 0 = off)', 'easy-mcp-grids' ); ?>
 				<input class="fh-input" type="number" id="panelRefreshSec" min="0" max="300" step="1" />
 			</label>
-			<button type="button" class="fh-btn fh-btn-primary fh-btn-block" id="emg-helper-settings-save">Save</button>
+			<button type="button" class="fh-btn fh-btn-primary fh-btn-block" id="emg-helper-settings-save"><?php echo esc_html__( 'Save', 'easy-mcp-grids' ); ?></button>
 		</section>
 	</div>
 	<script>window.EMG_HELPER = <?php echo $json; ?>;</script>
@@ -287,5 +302,51 @@ final class HelperApp {
 </body>
 </html>
 		<?php
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private function i18n(): array {
+		return [
+			'noRows'            => __( 'No rows, or the anchor was not found.', 'easy-mcp-grids' ),
+			'emptyWindow'       => __( 'Empty window.', 'easy-mcp-grids' ),
+			'noGrids'           => __( 'No grids.', 'easy-mcp-grids' ),
+			'table'             => __( 'Grid', 'easy-mcp-grids' ),
+			'search'            => __( 'Search…', 'easy-mcp-grids' ),
+			'copy'              => __( 'Copy', 'easy-mcp-grids' ),
+			'copyAll'           => __( 'Copy all', 'easy-mcp-grids' ),
+			'save'              => __( 'Save', 'easy-mcp-grids' ),
+			'list'              => __( '← List', 'easy-mcp-grids' ),
+			'reload'            => __( 'Reload', 'easy-mcp-grids' ),
+			'copied'            => __( 'Copied', 'easy-mcp-grids' ),
+			'saving'            => __( 'Saving…', 'easy-mcp-grids' ),
+			'loading'           => __( 'Loading…', 'easy-mcp-grids' ),
+			'saved'             => __( 'Saved', 'easy-mcp-grids' ),
+			'shared'            => __( 'Shared', 'easy-mcp-grids' ),
+			'downloadStarted'   => __( 'Download started', 'easy-mcp-grids' ),
+			'openedImage'       => __( 'Opened image · URL copied', 'easy-mcp-grids' ),
+			'noImage'           => __( 'No image URL', 'easy-mcp-grids' ),
+			'sessionExpired'    => __( 'Session expired', 'easy-mcp-grids' ),
+			'requestFailed'     => __( 'Request failed', 'easy-mcp-grids' ),
+			'customValue'       => __( 'Custom value', 'easy-mcp-grids' ),
+			'addValue'          => __( 'Add value', 'easy-mcp-grids' ),
+			'addStatus'         => __( '+ Add status', 'easy-mcp-grids' ),
+			'statusPick'        => __( 'status', 'easy-mcp-grids' ),
+			'statusPickHint'    => __( 'Change status', 'easy-mcp-grids' ),
+			'deleteValue'       => __( 'Delete', 'easy-mcp-grids' ),
+			'noEditableFields'  => __( 'Add editable fields above to set presets.', 'easy-mcp-grids' ),
+			'featured'          => __( 'featured', 'easy-mcp-grids' ),
+			'anchor'            => __( 'anchor', 'easy-mcp-grids' ),
+			'done'              => __( 'done', 'easy-mcp-grids' ),
+			'row'               => __( 'Row', 'easy-mcp-grids' ),
+			'loaded'            => __( 'Loaded', 'easy-mcp-grids' ),
+			'noAnchor'          => __( 'No anchor', 'easy-mcp-grids' ),
+			'showing'           => __( 'showing', 'easy-mcp-grids' ),
+			'windowLabel'       => __( 'window', 'easy-mcp-grids' ),
+			'savingDlg'         => __( 'Save as…', 'easy-mcp-grids' ),
+			'copyPath'          => __( 'Copy path', 'easy-mcp-grids' ),
+			'noGridsOption'     => __( '— no grids —', 'easy-mcp-grids' ),
+		];
 	}
 }

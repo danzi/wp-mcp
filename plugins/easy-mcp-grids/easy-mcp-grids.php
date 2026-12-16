@@ -3,7 +3,7 @@
  * Plugin Name:       Easy MCP Grids
  * Plugin URI:        https://notatabooo.com
  * Description:       Named spreadsheets in the database. Admin sheet editor, MCP cell/column/row/style tools, CSV / Excel / JSON import and export.
- * Version:           1.4.5
+ * Version:           1.4.15
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Site Owner
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'EMG_VERSION', '1.4.5' );
+define( 'EMG_VERSION', '1.4.15' );
 define( 'EMG_PLUGIN_FILE', __FILE__ );
 define( 'EMG_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'EMG_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

@@ -1,4 +1,13 @@
 (function () {
+  function t(key) {
+    try {
+      const msg = chrome.i18n.getMessage(key);
+      return msg || key;
+    } catch (e) {
+      return key;
+    }
+  }
+
   function isContextInvalidated(err) {
     const msg = err && (err.message || String(err)) || "";
     return /Extension context invalidated/i.test(msg) || /context invalidated/i.test(msg);
@@ -32,7 +41,7 @@
     if (!btn) return;
     const prev = btn.getAttribute("data-copy-label") || btn.textContent;
     btn.setAttribute("data-copy-label", prev);
-    btn.textContent = "Copied";
+    btn.textContent = t("copied");
     btn.classList.add("fh-btn-copied");
     clearTimeout(btn._copiedTimer);
     btn._copiedTimer = setTimeout(() => {
@@ -45,7 +54,7 @@
     const value = text == null ? "" : String(text);
     return navigator.clipboard.writeText(value).then(() => {
       markCopied(btn);
-      setStatus("Copied", "ok");
+      setStatus(t("copied"), "ok");
     }).catch(() => {
       const ta = document.createElement("textarea");
       ta.value = value;
@@ -55,7 +64,7 @@
       document.execCommand("copy");
       ta.remove();
       markCopied(btn);
-      setStatus("Copied", "ok");
+      setStatus(t("copied"), "ok");
     });
   }
 
@@ -228,12 +237,12 @@
     if (!field) return false;
     const node = pageQuery(field.selectors);
     if (!node) {
-      setStatus(field.label + " — no such element (" + field.selectors[0] + ")", "err");
+      setStatus(field.label + " — " + t("noSuchElement") + " (" + field.selectors[0] + ")", "err");
       return false;
     }
     await setPinField(node, field, pinCreateValue(row, field.key));
-    setStatus("Pasted " + field.label, "ok");
-    markAction(btn, "Pasted");
+    setStatus(t("pasted") + " " + field.label, "ok");
+    markAction(btn, t("pasted"));
     return true;
   }
 
@@ -250,7 +259,7 @@
       if (!field) continue;
       const node = pageQuery(field.selectors);
       if (!node) {
-        missing.push(field.label + " — no such element (" + field.selectors[0] + ")");
+        missing.push(field.label + " — " + t("noSuchElement") + " (" + field.selectors[0] + ")");
         continue;
       }
       await setPinField(node, field, pinCreateValue(row, field.key));
@@ -258,10 +267,10 @@
       await waitMs(40);
     }
     if (missing.length) {
-      setStatus(missing.join("; ") + (filled.length ? " · filled " + filled.join(", ") : ""), filled.length ? "wait" : "err");
+      setStatus(missing.join("; ") + (filled.length ? " · " + t("filled") + " " + filled.join(", ") : ""), filled.length ? "wait" : "err");
     } else {
-      setStatus("Pasted into Pinterest: " + filled.join(", "), "ok");
-      markAction(btn, "Pasted");
+      setStatus(t("pastePinOk") + " " + filled.join(", "), "ok");
+      markAction(btn, t("pasted"));
     }
   }
 
@@ -277,17 +286,17 @@
 
   function saveImageAs(url, filenameHint, btn) {
     if (!url) {
-      setStatus("No image URL", "err");
+      setStatus(t("noImage"), "err");
       return;
     }
-    setStatus("Save as…", "wait");
+    setStatus(t("savingDlg"), "wait");
     send("DOWNLOAD_SAVE_AS", {
       url: url,
       filename: fileNameFromUrl(url, filenameHint),
     })
       .then(() => {
-        setStatus("Save dialog opened", "ok");
-        markAction(btn, "Saving");
+        setStatus(t("saveDialog"), "ok");
+        markAction(btn, t("savingAction"));
       })
       .catch((e) => {
         setStatus(e.message, "err");
@@ -310,9 +319,9 @@
 
   const state = {
     settings: {
-      anchorField: "done",
+      anchorField: "status",
       anchorOp: "eq",
-      anchorValue: "1",
+      anchorValue: "ready",
       windowBefore: 5,
       windowAfter: 5,
       thumbField: "",
@@ -321,7 +330,10 @@
       displayFields: [],
       searchColumns: [],
       listPerPage: 500,
-      editableFields: [],
+      editableFields: ["status"],
+      fieldChoices: { status: ["ready"] },
+      statusField: "status",
+      statusColors: { ready: "#66bb6a" },
     },
     tables: [],
     tableId: "",
@@ -347,19 +359,58 @@
     ui.status.style.color = statusColor(phase);
   }
 
-  /** cell value from row.cells[key].v */
+  function plainText(raw) {
+    if (raw == null) return "";
+    if (typeof raw === "object") {
+      if (raw.v != null) raw = raw.v;
+      else if (raw.value != null) raw = raw.value;
+      else if (raw.text != null) raw = raw.text;
+      else return "";
+    }
+    let s = String(raw);
+    s = s.replace(/<[^>]*>/g, " ");
+    s = s.replace(/&nbsp;/gi, " ").replace(/&#160;/g, " ");
+    s = s.replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ");
+    s = s.replace(/\s+/g, " ").trim();
+    return s;
+  }
+
+  function resolveColKey(name) {
+    const want = String(name || "").trim();
+    if (!want) return want;
+    const cols = state.columns || [];
+    const low = want.toLowerCase();
+    let i;
+    for (i = 0; i < cols.length; i++) {
+      if (String(cols[i].key || "") === want) return cols[i].key;
+    }
+    for (i = 0; i < cols.length; i++) {
+      if (String(cols[i].key || "").toLowerCase() === low) return cols[i].key;
+    }
+    for (i = 0; i < cols.length; i++) {
+      if (String(cols[i].title || "").toLowerCase() === low) return cols[i].key;
+    }
+    return want;
+  }
+
+  function pickCell(row, key) {
+    if (!row || !key) return null;
+    const want = resolveColKey(key);
+    const wantLow = want.toLowerCase();
+    const cells = row.cells && typeof row.cells === "object" ? row.cells : null;
+    if (cells) {
+      if (Object.prototype.hasOwnProperty.call(cells, want)) return cells[want];
+      const hit = Object.keys(cells).find((k) => String(k).toLowerCase() === wantLow);
+      if (hit) return cells[hit];
+    }
+    if (Object.prototype.hasOwnProperty.call(row, want)) return row[want];
+    const hitRow = Object.keys(row).find((k) => k !== "cells" && String(k).toLowerCase() === wantLow);
+    return hitRow ? row[hitRow] : null;
+  }
+
+  /** Plain text from row.cells[key].v — ignores bold/color and HTML. */
   function cellValue(row, key) {
-    if (!row || !key) return "";
-    if (row.cells && row.cells[key]) {
-      const c = row.cells[key];
-      if (c && typeof c === "object") return c.v != null ? String(c.v) : "";
-      return String(c);
-    }
-    if (Object.prototype.hasOwnProperty.call(row, key)) {
-      const v = row[key];
-      return v == null ? "" : String(v);
-    }
-    return "";
+    return plainText(pickCell(row, key));
   }
 
   function formatValue(val) {
@@ -372,15 +423,17 @@
 
   function matchesAnchor(row) {
     const s = state.settings;
-    const val = cellValue(row, s.anchorField).trim();
-    const target = String(s.anchorValue || "").trim();
+    const val = cellValue(row, s.anchorField);
+    const target = plainText(s.anchorValue);
     const op = s.anchorOp || "eq";
-    if (op === "eq") return val === target;
-    if (op === "neq") return val !== target;
-    if (op === "contains") return val.toLowerCase().indexOf(target.toLowerCase()) >= 0;
+    const a = val.toLowerCase();
+    const b = target.toLowerCase();
+    if (op === "eq") return a === b;
+    if (op === "neq") return a !== b;
+    if (op === "contains") return a.indexOf(b) >= 0;
     if (op === "empty") return val === "";
     if (op === "notempty") return val !== "";
-    return val === target;
+    return a === b;
   }
 
   function computeWindow(rows) {
@@ -416,6 +469,9 @@
       "gridSearchColumns",
       "gridListPerPage",
       "gridEditableFields",
+      "gridFieldChoices",
+      "gridStatusField",
+      "gridStatusColors",
       "gridSelectedTable",
       "panelRefreshSec",
     ]).then((d) => {
@@ -435,6 +491,28 @@
       }
       if (d.gridListPerPage != null) state.settings.listPerPage = Math.max(10, Math.min(2000, Number(d.gridListPerPage) || 500));
       if (Array.isArray(d.gridEditableFields)) state.settings.editableFields = d.gridEditableFields.map(String);
+      if (d.gridFieldChoices && typeof d.gridFieldChoices === "object" && !Array.isArray(d.gridFieldChoices)) {
+        const next = {};
+        Object.keys(d.gridFieldChoices).forEach((k) => {
+          const key = String(k || "").trim();
+          if (!key) return;
+          const raw = d.gridFieldChoices[k];
+          next[key] = Array.isArray(raw)
+            ? raw.map(String).map((s) => s.trim()).filter(Boolean)
+            : String(raw || "").split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+        });
+        if (Object.keys(next).length) state.settings.fieldChoices = next;
+      }
+      if (d.gridStatusField != null) state.settings.statusField = String(d.gridStatusField);
+      if (d.gridStatusColors && typeof d.gridStatusColors === "object" && !Array.isArray(d.gridStatusColors)) {
+        const colors = {};
+        Object.keys(d.gridStatusColors).forEach((k) => {
+          const key = String(k || "").trim();
+          const c = String(d.gridStatusColors[k] || "").trim();
+          if (key && /^#[0-9a-fA-F]{6}$/.test(c)) colors[key] = c.toLowerCase();
+        });
+        state.settings.statusColors = colors;
+      }
       if (d.gridSelectedTable != null) state.tableId = String(d.gridSelectedTable || "");
       state.refreshSec = Math.max(0, Number(d.panelRefreshSec) || 0);
       state.query.limit = state.settings.listPerPage;
@@ -457,13 +535,131 @@
     // id always first
     push("id");
     fromSettings.forEach(push);
-    fromCols.forEach(push);
+    if (!fromSettings.length) fromCols.forEach(push);
     return out;
   }
 
-  function isDoneRow(row) {
-    const v = cellValue(row, "done").trim().toLowerCase();
-    return v === "1" || v === "true" || v === "yes" || v === "done";
+  function hexAlpha(hex, a) {
+    const h = String(hex || "").replace("#", "");
+    if (h.length !== 6) return hex;
+    const n = parseInt(h, 16);
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+  }
+
+  function contrastText(hex) {
+    const h = String(hex || "").replace("#", "");
+    if (h.length !== 6) return "#fff";
+    const n = parseInt(h, 16);
+    const r = ((n >> 16) & 255) / 255;
+    const g = ((n >> 8) & 255) / 255;
+    const b = (n & 255) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.58 ? "#111" : "#fff";
+  }
+
+  function statusStyle(row) {
+    const field = state.settings.statusField || "status";
+    const val = cellValue(row, field);
+    if (!val) return null;
+    const map = state.settings.statusColors || {};
+    const want = val.toLowerCase();
+    const hit = Object.keys(map).find((k) => plainText(k).toLowerCase() === want);
+    if (!hit) return null;
+    return { value: val, color: map[hit] };
+  }
+
+  function statusOptions() {
+    const map = state.settings.statusColors || {};
+    const seen = {};
+    const out = [];
+    function add(raw) {
+      const s = plainText(raw);
+      if (!s) return;
+      const k = s.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = true;
+      let color = "#546e7a";
+      const hit = Object.keys(map).find((n) => plainText(n).toLowerCase() === k);
+      if (hit) color = map[hit];
+      out.push({ value: s, color: color });
+    }
+    Object.keys(map).forEach(add);
+    choicesFor(state.settings.statusField || "status").forEach(add);
+    return out;
+  }
+
+  function closeStatusMenu() {
+    document.querySelectorAll(".wfh-status-chip-wrap.is-open").forEach((n) => n.classList.remove("is-open"));
+    document.querySelectorAll(".wfh-status-menu").forEach((n) => n.remove());
+  }
+
+  function saveRowStatus(row, value) {
+    const colKey = resolveColKey(state.settings.statusField || "status");
+    setStatus(t("saving"), "wait");
+    const body = {};
+    body[colKey] = value;
+    send("PATCH_CELLS", {
+      grid_id: Number(state.tableId),
+      row_id: row.id,
+      fields: body,
+    }).then((saved) => {
+      const id = Number(row.id);
+      if (saved && saved.cells) {
+        state.allRows = state.allRows.map((r) =>
+          Number(r.id) === id ? Object.assign({}, r, saved) : r
+        );
+        if (state.selected && Number(state.selected.id) === id) {
+          state.selected = Object.assign({}, state.selected, saved);
+        }
+      } else {
+        state.allRows = state.allRows.map((r) => {
+          if (Number(r.id) !== id) return r;
+          const next = Object.assign({}, r, { cells: Object.assign({}, r.cells || {}) });
+          const prev = next.cells[colKey] && typeof next.cells[colKey] === "object" ? next.cells[colKey] : {};
+          next.cells[colKey] = Object.assign({}, prev, { v: value });
+          return next;
+        });
+      }
+      state.windowRows = computeWindow(state.allRows);
+      setStatus(t("savedField") + " " + colKey, "ok");
+      renderList();
+    }).catch((e) => setStatus(e.message, "err"));
+  }
+
+  function openStatusMenu(wrap, row) {
+    const opts = statusOptions();
+    if (!opts.length) return;
+    closeStatusMenu();
+    wrap.classList.add("is-open");
+    const cur = cellValue(row, state.settings.statusField || "status").toLowerCase();
+    const menu = el("div", "wfh-status-menu");
+    opts.forEach((opt) => {
+      const btn = el("button", "wfh-status-menu-item", opt.value);
+      btn.type = "button";
+      btn.style.background = opt.color;
+      btn.style.color = contrastText(opt.color);
+      if (opt.value.toLowerCase() === cur) btn.classList.add("is-on");
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeStatusMenu();
+        if (opt.value.toLowerCase() === cur) return;
+        saveRowStatus(row, opt.value);
+      });
+      menu.appendChild(btn);
+    });
+    const host = (window.__WGH_SHELL__ && window.__WGH_SHELL__.body) || document.body;
+    host.appendChild(menu);
+    const r = wrap.getBoundingClientRect();
+    const hr = host.getBoundingClientRect();
+    menu.style.position = "absolute";
+    menu.style.left = Math.max(4, r.left - hr.left + host.scrollLeft) + "px";
+    const below = r.bottom - hr.top + host.scrollTop + 4;
+    const mh = menu.offsetHeight || 80;
+    if (r.bottom + mh > hr.bottom - 4) {
+      menu.style.top = Math.max(4, r.top - hr.top + host.scrollTop - mh - 4) + "px";
+    } else {
+      menu.style.top = below + "px";
+    }
   }
 
   function getScrollParent() {
@@ -517,8 +713,8 @@
 
   function rowTitle(row) {
     const key = resolveTitleKey();
-    const t = key ? cellValue(row, key) : "";
-    return t || ("#" + (row.id || ""));
+    const title = key ? cellValue(row, key) : "";
+    return title || ("#" + (row.id || ""));
   }
 
   function rowDescription(row) {
@@ -544,13 +740,14 @@
 
   function renderList() {
     if (!ui) return;
+    closeStatusMenu();
     const list = ui.list;
     list.innerHTML = "";
     const rows = state.windowRows;
     if (!rows.length) {
       list.appendChild(el("div", "fh-muted", state.anchorIndex < 0
-        ? "Нет строк или якорь не найден."
-        : "Пустое окно."));
+        ? t("noRows")
+        : t("emptyWindow")));
       return;
     }
     const thumbKey = state.settings.thumbField;
@@ -561,11 +758,16 @@
     rows.forEach((row, i) => {
       const globalIdx = globalFrom + i;
       const isAnchor = globalIdx === state.anchorIndex;
-      const doneOn = isDoneRow(row);
+      const st = statusStyle(row);
       let rowCls = "wfh-post-row";
       if (isAnchor) rowCls += " wfh-anchor-row";
-      if (doneOn) rowCls += " wfh-done-row";
+      if (st) rowCls += " wfh-status-row";
       const item = el("div", rowCls);
+      if (st) {
+        item.style.setProperty("--wfh-status", st.color);
+        item.style.setProperty("--wfh-status-bg", hexAlpha(st.color, 0.16));
+        item.style.setProperty("--wfh-status-bg2", hexAlpha(st.color, 0.04));
+      }
       item.setAttribute("data-row-id", String(row.id || ""));
       item.addEventListener("click", () => openSelected(row));
 
@@ -582,15 +784,33 @@
       }
       const meta = el("div", "wfh-post-meta");
       meta.appendChild(chip("#" + (row.id || "?"), "id"));
-      if (isAnchor) meta.appendChild(chip("anchor", "anchor"));
-      if (doneOn) meta.appendChild(chip("done", "done"));
+      if (isAnchor) meta.appendChild(chip(t("anchor"), "anchor"));
+      const statusOpts = statusOptions();
+      if (st || statusOpts.length) {
+        const wrap = el("span", "wfh-status-chip-wrap");
+        const ch = chip(st ? st.value : (cellValue(row, state.settings.statusField || "status") || t("statusPick")), "status");
+        ch.classList.add("wfh-status-chip");
+        if (st) {
+          ch.style.background = st.color;
+          ch.style.color = contrastText(st.color);
+        }
+        ch.title = t("statusPickHint");
+        ch.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (wrap.classList.contains("is-open")) closeStatusMenu();
+          else openStatusMenu(wrap, row);
+        });
+        wrap.appendChild(ch);
+        meta.appendChild(wrap);
+      }
       // list: only mapped basics (title / desc / thumb) + status chips
       main.appendChild(meta);
       left.appendChild(main);
       item.appendChild(left);
 
       const actions = el("div", "wfh-post-actions");
-      const copyBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Copy");
+      const copyBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", t("copy"));
       copyBtn.type = "button";
       copyBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -605,14 +825,31 @@
       const af = state.settings.anchorField + " " + (state.settings.anchorOp || "eq") + " " + state.settings.anchorValue;
       const tbl = state.tableId ? " · grid #" + state.tableId : "";
       ui.anchorInfo.textContent = state.anchorIndex >= 0
-        ? "Anchor @" + (state.anchorIndex + 1) + "/" + state.allRows.length + " (" + af + ") · window " + rows.length + tbl
-        : "No anchor (" + af + ") · showing " + rows.length + tbl;
+        ? t("anchor") + " @" + (state.anchorIndex + 1) + "/" + state.allRows.length + " (" + af + ") · " + t("windowLabel") + " " + rows.length + tbl
+        : t("noAnchor") + " (" + af + ") · " + t("showing") + " " + rows.length + tbl;
     }
     // do not scroll here — focus runs once when modal opens (tryFocusAnchorOnce)
   }
 
   function isEditable(key) {
-    return (state.settings.editableFields || []).indexOf(key) >= 0;
+    const resolved = resolveColKey(key);
+    return (state.settings.editableFields || []).some((f) => {
+      const fr = resolveColKey(f);
+      return f === key || fr === key || fr === resolved || f === resolved;
+    });
+  }
+
+  function choicesFor(key) {
+    const map = state.settings.fieldChoices || {};
+    const resolved = resolveColKey(key);
+    const names = [key, resolved];
+    Object.keys(map).forEach((k) => {
+      if (resolveColKey(k) === resolved) names.push(k);
+    });
+    for (let i = 0; i < names.length; i++) {
+      if (Array.isArray(map[names[i]])) return map[names[i]].map(String);
+    }
+    return [];
   }
 
   function buildCopyAll(row) {
@@ -635,7 +872,7 @@
     const row = state.selected;
 
     const head = el("div", "wfh-detail-head");
-    const back = el("button", "fh-btn fh-btn-ghost", "← List");
+    const back = el("button", "fh-btn fh-btn-ghost", t("list"));
     back.type = "button";
     back.addEventListener("click", () => {
       state.view = "list";
@@ -646,13 +883,13 @@
     });
     head.appendChild(back);
     head.appendChild(el("div", "wfh-detail-title", rowTitle(row)));
-    const copyAll = el("button", "fh-btn fh-btn-primary fh-btn-xs", "Copy all");
+    const copyAll = el("button", "fh-btn fh-btn-primary fh-btn-xs", t("copyAll"));
     copyAll.type = "button";
     copyAll.addEventListener("click", () => copyText(buildCopyAll(row), copyAll));
     head.appendChild(copyAll);
-    const pastePin = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Paste");
+    const pastePin = el("button", "fh-btn fh-btn-ghost fh-btn-xs", t("paste"));
     pastePin.type = "button";
-    pastePin.title = "Fill Pinterest create Title / Description / Link";
+    pastePin.title = t("pastePinTitle");
     pastePin.addEventListener("click", () => pastePinCreate(row, pastePin));
     head.appendChild(pastePin);
     wrap.appendChild(head);
@@ -660,17 +897,17 @@
     const thumbKey = state.settings.thumbField;
     if (thumbKey) {
       const url = cellValue(row, thumbKey);
-      const t = el("div", "wfh-detail-thumb");
-      const lab = el("div", "wfh-field-label", "featured (" + thumbKey + ")");
-      const copyFeat = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Copy");
+      const thumbBox = el("div", "wfh-detail-thumb");
+      const lab = el("div", "wfh-field-label", t("featured") + " (" + thumbKey + ")");
+      const copyFeat = el("button", "fh-btn fh-btn-ghost fh-btn-xs", t("copy"));
       copyFeat.type = "button";
-      copyFeat.title = "Copy path";
+      copyFeat.title = t("copyPath");
       copyFeat.addEventListener("click", (e) => {
         e.stopPropagation();
         copyText(url || "", copyFeat);
       });
       lab.appendChild(copyFeat);
-      t.appendChild(lab);
+      thumbBox.appendChild(lab);
       if (url) {
         const frame = el("div", "wfh-detail-thumb-frame");
         const img = document.createElement("img");
@@ -678,17 +915,17 @@
         img.alt = "";
         img.referrerPolicy = "no-referrer";
         frame.appendChild(img);
-        const saveAs = el("button", "fh-btn fh-btn-primary fh-btn-xs wfh-thumb-save", "Save");
+        const saveAs = el("button", "fh-btn fh-btn-primary fh-btn-xs wfh-thumb-save", t("save"));
         saveAs.type = "button";
-        saveAs.title = "Save image as…";
+        saveAs.title = t("saveImageAs");
         saveAs.addEventListener("click", (e) => {
           e.stopPropagation();
           saveImageAs(url, rowTitle(row), saveAs);
         });
         frame.appendChild(saveAs);
-        t.appendChild(frame);
+        thumbBox.appendChild(frame);
       }
-      wrap.appendChild(t);
+      wrap.appendChild(thumbBox);
     }
 
     // ordered fields: id first, settings order, then remaining columns (no dups)
@@ -698,16 +935,16 @@
       const block = el("div", "wfh-field");
       const label = el("div", "wfh-field-label", key);
       const actions = el("div", "wfh-field-actions");
-      const copyBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Copy");
+      const copyBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", t("copy"));
       copyBtn.type = "button";
       const val = key === "id" ? String(row.id || "") : cellValue(row, key);
       copyBtn.addEventListener("click", () => copyText(val, copyBtn));
       actions.appendChild(copyBtn);
       const pinField = pinFieldForGridKey(key);
       if (pinField) {
-        const pasteBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", "Paste");
+        const pasteBtn = el("button", "fh-btn fh-btn-ghost fh-btn-xs", t("paste"));
         pasteBtn.type = "button";
-        pasteBtn.title = "Paste into Pinterest " + pinField.label;
+        pasteBtn.title = t("pasteIntoPin") + " " + pinField.label;
         pasteBtn.addEventListener("click", () => pasteOnePinField(row, pinField, pasteBtn));
         actions.appendChild(pasteBtn);
       }
@@ -715,18 +952,46 @@
       block.appendChild(label);
 
       if (key !== "id" && isEditable(key)) {
-        const input = document.createElement("textarea");
+        const combo = el("div", "wfh-edit-combo");
+        const input = document.createElement("input");
+        input.type = "text";
         input.className = "fh-input wfh-edit-input";
-        input.rows = Math.min(6, Math.max(1, (val.match(/\n/g) || []).length + 1));
+        input.placeholder = t("customValue");
         input.value = val;
-        const saveRow = el("div", "wfh-extra-actions");
-        const saveBtn = el("button", "fh-btn fh-btn-primary fh-btn-xs", "Save");
+        combo.appendChild(input);
+        const bar = el("div", "wfh-edit-bar");
+        const saveBtn = el("button", "fh-btn fh-btn-primary fh-btn-xs wfh-edit-save", t("save"));
         saveBtn.type = "button";
+        bar.appendChild(saveBtn);
+        const presets = choicesFor(key);
+        const rowPresets = el("div", "wfh-edit-presets");
+        function syncPresetActive() {
+          const cur = String(input.value || "");
+          rowPresets.querySelectorAll(".fh-chip").forEach((c) => {
+            c.classList.toggle("fh-chip-active", c.getAttribute("data-choice") === cur);
+          });
+        }
+        presets.forEach((p) => {
+          const chipBtn = el("button", "fh-chip", p);
+          chipBtn.type = "button";
+          chipBtn.setAttribute("data-choice", p);
+          chipBtn.addEventListener("click", () => {
+            input.value = p;
+            syncPresetActive();
+          });
+          rowPresets.appendChild(chipBtn);
+        });
+        bar.appendChild(rowPresets);
+        combo.appendChild(bar);
+        syncPresetActive();
+        input.addEventListener("input", syncPresetActive);
+        input.addEventListener("change", syncPresetActive);
         saveBtn.addEventListener("click", async () => {
           try {
-            setStatus("Saving…", "wait");
+            setStatus(t("saving"), "wait");
+            const colKey = resolveColKey(key);
             const body = {};
-            body[key] = input.value;
+            body[colKey] = input.value;
             const saved = await send("PATCH_CELLS", {
               grid_id: Number(state.tableId),
               row_id: row.id,
@@ -736,29 +1001,20 @@
               state.selected = Object.assign({}, row, saved);
             } else {
               if (!state.selected.cells) state.selected.cells = {};
-              state.selected.cells[key] = { v: input.value };
+              state.selected.cells[colKey] = { v: input.value };
             }
             const id = Number(row.id);
             state.allRows = state.allRows.map((r) =>
               Number(r.id) === id ? Object.assign({}, r, state.selected) : r
             );
-            // recompute window when anchor field or done changes
-            const anchorKey = state.settings.anchorField || "done";
-            if (key === anchorKey || key === "done") {
-              state.windowRows = computeWindow(state.allRows);
-            } else {
-              state.windowRows = computeWindow(state.allRows);
-            }
-            setStatus("Saved " + key, "ok");
-            // refresh detail + keep selection
+            state.windowRows = computeWindow(state.allRows);
+            setStatus(t("savedField") + " " + key, "ok");
             renderFields();
           } catch (e) {
             setStatus(e.message, "err");
           }
         });
-        saveRow.appendChild(saveBtn);
-        block.appendChild(input);
-        block.appendChild(saveRow);
+        block.appendChild(combo);
       } else {
         block.appendChild(el("div", "wfh-field-text", val || "—"));
       }
@@ -779,7 +1035,7 @@
     syncView();
     resetBodyScroll();
     renderFields();
-    setStatus("Row #" + row.id, "ok");
+    setStatus(t("row") + " #" + row.id, "ok");
   }
 
   async function resolveTable() {
@@ -791,7 +1047,7 @@
       const sel = ui.tableSelect;
       sel.innerHTML = "";
       if (!tables.length) {
-        sel.appendChild(new Option("— no grids —", ""));
+        sel.appendChild(new Option(t("noGridsOption"), ""));
         sel.disabled = true;
       } else if (tables.length === 1) {
         sel.appendChild(new Option(tables[0].name, tables[0].id));
@@ -825,12 +1081,12 @@
 
   async function loadPosts(quiet) {
     const token = ++state.loadToken;
-    if (!quiet) setStatus("Loading…", "wait");
+    if (!quiet) setStatus(t("loading"), "wait");
     try {
       await loadGridSettings();
       await resolveTable();
       if (!state.tableId) {
-        setStatus("Нет гридов (admin.php?page=emg-grids)", "err");
+        setStatus(t("noGrids"), "err");
         state.allRows = [];
         state.windowRows = [];
         renderList();
@@ -847,12 +1103,6 @@
       });
       if (token !== state.loadToken) return;
       state.columns = Array.isArray(res.columns) ? res.columns : [];
-      // merge new column keys into display list (keep order, no dups, id first)
-      const merged = columnKeys();
-      if (merged.join(",") !== (state.settings.displayFields || []).join(",")) {
-        state.settings.displayFields = merged;
-        chrome.storage.local.set({ gridDisplayFields: merged });
-      }
       const rows = Array.isArray(res.rows) ? res.rows : [];
       state.allRows = rows;
       state.total = res.total_rows != null ? Number(res.total_rows) : rows.length;
@@ -866,12 +1116,12 @@
         if (fresh) state.selected = fresh;
         renderFields();
       }
-      setStatus("Loaded " + rows.length + (state.total > rows.length ? " / " + state.total : "") + " · grid #" + state.tableId, "ok");
+      setStatus(t("loaded") + " " + rows.length + (state.total > rows.length ? " / " + state.total : "") + " · grid #" + state.tableId, "ok");
     } catch (e) {
       if (token !== state.loadToken) return;
       if (isContextInvalidated(e)) {
         stopPoll();
-        setStatus("Расширение обновлено — обновите страницу (F5)", "err");
+        setStatus(t("extensionUpdated"), "err");
         return;
       }
       setStatus(e.message, "err");
@@ -900,7 +1150,7 @@
 
     const picker = el("div", "fh-picker-dropdown");
     const tableWrap = el("div", "wfh-table-wrap");
-    tableWrap.appendChild(el("div", "wfh-field-label", "Таблица (grid)"));
+    tableWrap.appendChild(el("div", "wfh-field-label", t("table")));
     const tableSelect = document.createElement("select");
     tableSelect.className = "fh-select";
     tableWrap.appendChild(tableSelect);
@@ -910,11 +1160,11 @@
     const search = document.createElement("input");
     search.className = "fh-input";
     search.type = "search";
-    search.placeholder = "Поиск…";
+    search.placeholder = t("search");
     search.value = state.query.search || "";
 
     const row2 = el("div", "wfh-filters-row");
-    const reloadBtn = el("button", "fh-btn fh-btn-primary fh-btn-xs", "Reload");
+    const reloadBtn = el("button", "fh-btn fh-btn-primary fh-btn-xs", t("reload"));
     reloadBtn.type = "button";
     row2.appendChild(reloadBtn);
 
@@ -977,6 +1227,10 @@
       return;
     }
     buildUI(shell.body);
+    document.addEventListener("click", (e) => {
+      if (e.target && e.target.closest && e.target.closest(".wfh-status-chip-wrap, .wfh-status-menu")) return;
+      closeStatusMenu();
+    });
     if (typeof shell.onOpen === "function") {
       shell.onOpen(() => {
         // refresh list every time panel is opened (DB may have changed while page is open)
@@ -1000,7 +1254,8 @@
         "gridWindowBefore", "gridWindowAfter", "gridThumbField",
         "gridTitleField", "gridDescriptionField",
         "gridDisplayFields", "gridSearchColumns", "gridListPerPage",
-        "gridEditableFields", "gridSelectedTable", "panelRefreshSec",
+        "gridEditableFields", "gridFieldChoices", "gridStatusField", "gridStatusColors",
+        "gridSelectedTable", "panelRefreshSec",
       ];
       if (gridKeys.some((k) => changes[k])) {
         loadGridSettings().then(() => {

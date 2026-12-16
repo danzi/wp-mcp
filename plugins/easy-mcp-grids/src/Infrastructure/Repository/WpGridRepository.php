@@ -230,7 +230,8 @@ final class WpGridRepository implements GridRepositoryInterface {
 			}
 			$row_id = isset( $patch['row_id'] ) ? (int) $patch['row_id'] : 0;
 			$row    = $this->require_row( $grid_id, $row_id );
-			$cells  = CellNormalizer::merge( $row['cells'], isset( $patch['cells'] ) ? $patch['cells'] : [] );
+			$incoming = isset( $patch['cells'] ) && is_array( $patch['cells'] ) ? $patch['cells'] : [];
+			$cells    = CellNormalizer::merge( $row['cells'], $this->map_patch_keys( $grid_id, $incoming ) );
 			$encoded = wp_json_encode( $cells );
 			if ( ! is_string( $encoded ) ) {
 				throw new GridException( 'Could not encode cells.', 'encode_failed' );
@@ -437,6 +438,48 @@ final class WpGridRepository implements GridRepositoryInterface {
 			'created_at' => (string) $row['created_at'],
 			'updated_at' => (string) $row['updated_at'],
 		];
+	}
+
+	/**
+	 * Map patch keys by column key or title (title "status" → key "done").
+	 *
+	 * @param array<string, mixed> $incoming
+	 * @return array<string, mixed>
+	 */
+	private function map_patch_keys( int $grid_id, array $incoming ): array {
+		$cols = $this->columns_of( $grid_id );
+		$out  = [];
+		foreach ( $incoming as $key => $cell ) {
+			$out[ $this->resolve_col_key( $cols, (string) $key ) ] = $cell;
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $cols
+	 */
+	private function resolve_col_key( array $cols, string $name ): string {
+		$want = trim( $name );
+		if ( $want === '' ) {
+			return $want;
+		}
+		$low = strtolower( $want );
+		foreach ( $cols as $col ) {
+			if ( (string) ( $col['key'] ?? '' ) === $want ) {
+				return (string) $col['key'];
+			}
+		}
+		foreach ( $cols as $col ) {
+			if ( strtolower( (string) ( $col['key'] ?? '' ) ) === $low ) {
+				return (string) $col['key'];
+			}
+		}
+		foreach ( $cols as $col ) {
+			if ( strtolower( (string) ( $col['title'] ?? '' ) ) === $low ) {
+				return (string) $col['key'];
+			}
+		}
+		return $want;
 	}
 
 	/**
