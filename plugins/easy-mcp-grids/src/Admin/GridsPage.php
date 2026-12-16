@@ -73,9 +73,16 @@ final class GridsPage {
 			<p class="emg-status" id="emg-status"></p>
 			<div class="emg-layout">
 				<aside class="emg-side">
-					<div class="emg-side-bar">
-						<input type="text" id="emg-new-name" class="emg-side-input" placeholder="<?php echo esc_attr__( 'New grid name', 'easy-mcp-grids' ); ?>" />
-						<button type="button" class="button button-primary" id="emg-new"><?php echo esc_html__( 'Add', 'easy-mcp-grids' ); ?></button>
+					<div class="emg-side-create">
+						<div class="emg-side-bar">
+							<input type="text" id="emg-new-name" class="emg-side-input" placeholder="<?php echo esc_attr__( 'New grid name', 'easy-mcp-grids' ); ?>" />
+							<button type="button" class="button button-primary" id="emg-new"><?php echo esc_html__( 'Add', 'easy-mcp-grids' ); ?></button>
+						</div>
+						<div class="emg-side-import">
+							<button type="button" class="button emg-side-import-btn" id="emg-import-btn"><?php echo esc_html__( 'Import', 'easy-mcp-grids' ); ?></button>
+							<input type="file" id="emg-import" class="emg-import-input" accept=".csv,.xlsx,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+							<p class="emg-side-import-hint"><?php echo esc_html__( 'CSV, Excel, or JSON — new grid from a file.', 'easy-mcp-grids' ); ?></p>
+						</div>
 					</div>
 					<ul class="emg-list" id="emg-list"></ul>
 				</aside>
@@ -90,8 +97,6 @@ final class GridsPage {
 						<input type="text" id="emg-rename" class="regular-text" disabled />
 						<span class="emg-toolbar-gap"></span>
 						<div class="emg-io">
-							<button type="button" class="button" id="emg-import-btn"><?php echo esc_html__( 'Import', 'easy-mcp-grids' ); ?></button>
-							<input type="file" id="emg-import" class="emg-import-input" accept=".csv,.xlsx,.json,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
 							<select id="emg-export-fmt" disabled>
 								<option value="csv">CSV</option>
 								<option value="xlsx">Excel</option>

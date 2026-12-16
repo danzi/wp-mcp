@@ -61,6 +61,37 @@ body.emg-admin .emg-sheet {
 	width: 100%;
 }
 
+.emg-side-create {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	background: #f6f7f7;
+}
+
+.emg-side-import {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding-top: 8px;
+	border-top: 1px dashed #c3c4c7;
+}
+
+.emg-side-import-btn {
+	width: 100%;
+	justify-content: center;
+}
+
+.emg-side-import-hint {
+	margin: 0;
+	font-size: 11px;
+	line-height: 1.35;
+	color: #646970;
+}
+
 .emg-list {
 	margin: 0;
 	padding: 0;
